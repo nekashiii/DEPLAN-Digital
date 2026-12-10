@@ -22,6 +22,12 @@ import uuid
 
 from . import steps
 
+# No Windows, com a saída redirecionada (ex.: subprocess do app), o stdout usa cp1252 e
+# os símbolos ▶ ✔ ✖ do log quebram com UnicodeEncodeError, derrubando o pipeline.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+
 
 def _log(msg: str) -> None:
     print(f'[{dt.datetime.now():%H:%M:%S}] {msg}', flush=True)
