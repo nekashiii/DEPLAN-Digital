@@ -1,0 +1,207 @@
+# SEHAB Platform · Fiscalização HIS/HMP
+
+Painel de fiscalização de Habitação de Interesse Social (HIS) e Habitação de Mercado Popular (HMP),
+com um **pipeline de dados em camadas** (bronze → silver → gold) que transforma duas planilhas operacionais
+bagunçadas em indicadores confiáveis, testados e rastreáveis.
+
+> ⚠️ **Todos os dados deste repositório são fictícios.** As planilhas são geradas por
+> `pipeline/generate_fake_data.py` com a mesma *estrutura* e a mesma *sujeira* das planilhas reais,
+> mas nenhuma empresa, CNPJ, pessoa, endereço ou processo é real.
+
+**Demo:** acesse com `demo` / `demo` → Dashboard Fiscalização · Dashboard PROG · Pipeline de dados
+
+| Dashboard Fiscalização | Tela Pipeline de dados | DAG no Airflow |
+|---|---|---|
+| ![dashboard](docs/img/tela_dashboard.png) | ![pipeline](docs/img/tela_pipeline.png) | ![dag](docs/img/airflow_dag_overview.png) |
+
+**Em uma frase:** duas planilhas preenchidas à mão viram um warehouse em camadas (DuckDB + dbt), com contratos de
+schema, quarentena, 32 testes de qualidade, histórico SCD tipo 2 e publicação só depois da auditoria, orquestrado
+pelo Airflow em Docker.
+
+---
+
+## O problema
+
+O setor acompanhava a fiscalização em duas planilhas online, preenchidas à mão por várias pessoas:
+
+| Planilha | O que tem |
+|---|---|
+| **Fiscalização HIS e HMP** | empreendimentos notificados, unidades HIS 1 / HIS 2 / HMP, processos Airbnb e dação em pagamento |
+| **Resumo Fiscalização** | uma aba por etapa do processo sancionatório: multas totais, aguardando cálculo SMUL, prazo de 15 dias, multas cobradas, canceladas, alegações finais, recurso ao prefeito |
+
+A primeira versão do painel dependia do Power Automate para copiar números prontos.
+Esta versão lê as planilhas direto e faz o trabalho de engenharia de dados no meio.
+
+### A sujeira que o pipeline resolve
+
+| Problema na origem | Onde é tratado |
+|---|---|
+| Linha de título acima do cabeçalho; uma aba sem cabeçalho nenhum | `pipeline/ingest.py` (detecção do cabeçalho) |
+| Coluna renomeada ou apagada | `pipeline/contracts.py` → a carga **para** (schema drift) em vez de gerar número errado |
+| Datas em 3 formatos (data do Excel, `22/08/2025`, `8/27/2025`) | macro `data_br` (formato por coluna) |
+| Valores em número, `R$ 1.234,56` e `#REF!` | macro `numero_br` |
+| Espaços invisíveis (`\xa0`), caixa alta/baixa misturada | macro `limpar_texto` |
+| Mesma empresa escrita de jeitos diferentes | `dim_empresa` (1 por CNPJ, nome mais frequente) |
+| Linhas copiadas em duplicidade, linha de TOTAL, nº de processo inválido | `stg_rejeitados` (**quarentena visível**, nada some em silêncio) |
+| Nº do processo digitado na coluna errada | `stg_resumo_etapas` |
+| Status com data colada (`12/02/2026-Processo arquivado`) | separado em `data_status` + `status_texto` |
+| Abas do Resumo sem endereço | JOIN pelo nº SEI com a planilha HIS/HMP traz empresa, endereço e subprefeitura |
+
+---
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph Origem["Origem (FONTE = demo | sharepoint | local)"]
+        A1[Resumo Fiscalização.xlsx]
+        A2[Fiscalização HIS e HMP.xlsx]
+    end
+    subgraph Airflow["Airflow 3 · DAG sehab_pipeline · dias úteis 06:00"]
+        direction LR
+        E[extrair] --> BR[bronze<br/>contrato de schema<br/>+ log de cargas]
+        BR --> GE[geocodificar<br/>cache incremental]
+        GE --> DBT[[dbt via Cosmos<br/>1 task por modelo]]
+        DBT --> Q{qualidade<br/>32 testes}
+        Q -->|passou| PU[publicar]
+        Q -.->|falhou: painel fica<br/>na última versão boa| X((x))
+        PU --> R[relatorio]
+    end
+    subgraph DuckDB["DuckDB (um arquivo)"]
+        B[(bronze<br/>texto cru + linhagem)]
+        S[(silver<br/>limpo, tipado<br/>+ quarentena)]
+        SN[(snapshots<br/>SCD tipo 2)]
+        O[(gold<br/>fatos, dimensões, marts)]
+    end
+    A1 & A2 --> E
+    BR --- B
+    DBT --- S & SN & O
+    PU --> J[JSON gold<br/>Asset do Airflow]
+    J --> W[Flask · Dashboards]
+    R --> P[Tela Pipeline<br/>testes, tempos,<br/>histórico, quarentena]
+```
+
+### A DAG
+
+![Grafo da DAG com o grupo do dbt aberto](docs/img/airflow_dag_graph.png)
+
+| Task | O que faz |
+|---|---|
+| `extrair` | baixa as duas planilhas (SharePoint) ou, na demo, **gera a versão das planilhas daquele dia**: processos andam de etapa, multas são cobradas ou canceladas, entram empresas novas |
+| `bronze` | cada aba vira tabela, tudo como texto, com `_arquivo`, `_linha`, `_carga_id`, `_hash_linha`. Valida o contrato de colunas (coluna sumiu → a carga para) e recusa carga com data anterior à última |
+| `geocodificar` | endereço → lat/lon → subprefeitura (32 polígonos oficiais), só para endereço novo |
+| `dbt.*` | um task por nó do dbt (astronomer-cosmos): staging, intermediate, snapshot, marts. Dá para ver e reprocessar um modelo só |
+| `qualidade` | roda todos os testes do dbt. É o **audit** do Write-Audit-Publish |
+| `publicar` | só roda se a auditoria passou: gera o JSON que o painel lê (escrita atômica) e emite o Asset `dados.json` |
+| `relatorio` | roda sempre: grava `pipeline_run.json` (etapas, tempos, testes, quarentena, histórico) para a tela Pipeline |
+
+Garantias: `max_active_runs=1` (o snapshot precisa das cargas em ordem), `max_active_tasks=1` (DuckDB tem um
+escritor por vez), `retries=2`, callback de alerta em falha, data de referência = data lógica da execução (`{{ ds }}`),
+o que deixa o histórico reconstruível com backfill.
+
+![Execução agendada: 26 tasks com sucesso](docs/img/airflow_dag_run.png)
+
+### Camadas
+
+| Camada | O que é | Tabelas |
+|---|---|---|
+| **raw** | as planilhas como vieram | `data/raw/*.xlsx` |
+| **bronze** | cópia fiel em texto + linhagem; `bronze._cargas` audita toda carga (sha256, linhas, colunas, data de referência) | 11 tabelas |
+| **geo** | cache de geocodificação | `geo.cache`, `geo.enderecos_vistos` |
+| **silver** | limpeza e tipagem, formato longo das etapas, quarentena | `stg_*`, `int_*` |
+| **snapshots** | situação de cada processo ao longo do tempo (SCD tipo 2, `dbt snapshot`) | `snap_processo_situacao` |
+| **gold** | modelo dimensional + marts do painel | `dim_empresa`, `dim_subprefeitura`, `fct_notificacao`, `fct_etapa_processo`, `fct_airbnb`, `fct_dacao`, `mart_kpis`, `mart_mapa_subprefeitura`, `mart_funil_sancionatorio`, `mart_evolucao_etapas`, `mart_tempo_por_etapa` |
+
+### Histórico (SCD tipo 2)
+As planilhas só mostram **o agora**: quando um processo sai de "aguardando SMUL" e vira "multa aplicada", a
+informação de quando isso aconteceu se perde. O snapshot do dbt compara cada carga com a anterior e guarda só o que
+mudou (`dbt_valid_from` / `dbt_valid_to`). Com isso o painel responde perguntas que a planilha não responde:
+
+- **quantos processos havia em cada etapa** em qualquer data (`mart_evolucao_etapas`);
+- **quanto tempo cada etapa leva**, mediana e p90 (`mart_tempo_por_etapa`): por exemplo, o cálculo na SMUL é o gargalo.
+
+O relógio do snapshot é a data de referência da carga, não a hora do servidor (macro `snapshot_get_time`), então
+reprocessar é determinístico. O teste `assert_snapshot_sem_sobreposicao` garante que nenhum processo tem duas
+versões válidas ao mesmo tempo.
+
+### Qualidade de dados
+32 testes dbt a cada execução: chaves únicas e não nulas, integridade referencial, valores aceitos,
+CNPJ com 14 dígitos, multa não negativa, **reconciliação** (KPI = soma do fato), alarme se mais de 5%
+das linhas caírem na quarentena, cobertura mínima de geocodificação e integridade do histórico.
+Teste de severidade `error` falhou → `publicar` não roda e o painel continua na última versão boa.
+
+### Decisões
+- **DuckDB + dbt** em vez de um banco servidor: o volume é de milhares de linhas, roda em segundos num arquivo só,
+  e o dbt dá SQL versionado, testes, documentação e linhagem.
+- **Sem Spark**: Spark resolve volume que não cabe numa máquina; aqui seria custo e complexidade sem ganho.
+  O desenho em camadas é o mesmo de um lakehouse, então migrar para Spark/Databricks muda o motor, não o modelo.
+- **Airflow + Cosmos**: o Airflow cuida de agenda, retry, backfill e alerta; o Cosmos transforma o projeto dbt em
+  tasks a partir do `manifest.json` (gerado no build da imagem, sem `dbt ls` a cada parse). O dbt roda num virtualenv
+  próprio para não brigar com as dependências do Airflow.
+- **Mesma lógica no CLI e na DAG**: as tasks só chamam `pipeline/steps.py`. `python -m pipeline.run` faz exatamente
+  o mesmo sem Airflow (é o que o Render e o CI usam).
+- **Bronze só com texto**: nenhuma conversão na entrada; se a limpeza errar, dá para reprocessar sem perder o original.
+- **Contrato com o front**: o export gera o mesmo JSON que o painel já consumia, então o front não mudou.
+- **Dados fictícios de propósito**: os dados reais são de órgão público e têm CPF, CNPJ e endereços (LGPD).
+  O gerador separa o "mundo" (empresas e processos que evoluem no tempo, a partir de uma semente) da "sujeira"
+  (erros de digitação, formatos misturados, duplicatas), então dá para testar o pipeline com a bagunça real sem expor ninguém.
+
+---
+
+## Rodando
+
+### Com Airflow (Docker)
+
+```bash
+cp .env.example .env            # Linux: echo "AIRFLOW_UID=$(id -u)" >> .env
+docker compose up -d --build    # 1ª vez: ~5 min (build + backfill do histórico)
+```
+
+| Serviço | Endereço |
+|---|---|
+| Airflow (sem login, ambiente local) | http://localhost:8080 |
+| Dashboard | http://localhost:5000 (`demo` / `demo`) |
+
+Na primeira subida o `airflow-init` migra o banco do Airflow e reconstrói o histórico (35 cargas, em ordem).
+Daí pra frente o scheduler roda a DAG nos dias úteis; para rodar agora: botão **Trigger** na UI ou
+`docker compose exec airflow-scheduler airflow dags trigger sehab_pipeline`.
+
+### Sem Docker
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m pipeline.backfill   # histórico: roda o pipeline quinzenalmente de jan/2025 até hoje (~3 min)
+python -m pipeline.run        # uma carga só (hoje): extract -> bronze -> geo -> dbt build -> JSON (~6 s)
+python app/app.py             # http://localhost:5000  (demo / demo)
+
+pytest -q                     # testes (a DAG é testada no CI, com Airflow instalado)
+make dbt-docs                 # documentação e linhagem do dbt
+```
+
+### CI/CD
+`.github/workflows/pipeline.yml`, em todo push e nos dias úteis:
+
+1. **pipeline**: testes unitários, backfill + build completo com os 32 testes, teste ponta a ponta do contrato do
+   dashboard, `dbt docs` publicado no GitHub Pages e resumo da execução no job.
+2. **airflow**: instala Airflow 3 com as constraints oficiais + Cosmos e valida a DAG (importa sem erro, ordem das
+   etapas, Write-Audit-Publish, um task por modelo dbt, garantias de concorrência).
+3. **docker**: valida o `docker-compose.yml` e builda as imagens.
+
+**Render** (`render.yaml`): o build roda o backfill (histórico mensal) e o site sobe com gunicorn.
+
+## Estrutura
+
+```
+airflow/    dags/sehab_pipeline.py · Dockerfile (Airflow + Cosmos + dbt em venv próprio)
+pipeline/   steps (as etapas) · run (CLI) · backfill · extract · ingest (bronze) · contracts · enrich_geo · export · gerador fake
+dbt/        staging (silver) · intermediate · snapshots · marts (gold) · macros de limpeza · testes · seed das subprefeituras
+app/        Flask: login, seleção, Dashboard Fiscalização, Dashboard PROG, Pipeline de dados
+tests/      pytest: unidade, ponta a ponta e DAG
+docker-compose.yml   Postgres + Airflow (api-server, scheduler, dag-processor) + site
+```
+
+## Stack
+Python · Apache Airflow 3 · astronomer-cosmos · dbt-core · DuckDB · Docker Compose · Flask · GitHub Actions ·
+Faker · openpyxl · Leaflet / Chart.js / D3 no front

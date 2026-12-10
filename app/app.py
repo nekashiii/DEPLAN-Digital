@@ -1,0 +1,324 @@
+"""
+SEHAB Platform — servidor web (Flask).
+
+Telas: login -> seleção -> Dashboard Fiscalização HIS/HMP | Dashboard PROG | Pipeline de dados.
+O dashboard de Fiscalização só LÊ a camada gold publicada pelo pipeline (data/gold/*.json);
+quem calcula os números é o pipeline (pipeline/run.py), não o servidor.
+
+    python app/app.py            # http://localhost:5000  (demo: usuário "demo")
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from functools import wraps
+from pathlib import Path
+
+from flask import (Flask, Response, jsonify, redirect, render_template, request, send_file, session,
+                   url_for)
+from werkzeug.security import check_password_hash
+
+RAIZ = Path(__file__).resolve().parents[1]
+GOLD = RAIZ / 'data' / 'gold'
+PROG_DIR = RAIZ / 'data' / 'prog'
+PROG_DEMO = PROG_DIR / 'planilha_demo.xlsx'
+PROG_SESSOES = PROG_DIR / 'sessoes'
+USERS_FILE = RAIZ / 'users.json'
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(RAIZ / '.env')
+except ImportError:
+    pass
+
+DEMO = os.environ.get('DEMO_MODE', '1') == '1'
+DEMO_USUARIO = os.environ.get('DEMO_USUARIO', 'demo')
+DEMO_SENHA = os.environ.get('DEMO_SENHA', 'demo')
+INTERVALO_PIPELINE_MIN = int(os.environ.get('PIPELINE_INTERVALO_MIN', '0'))   # 0 = não reprocessa sozinho
+MAX_TENTATIVAS = 5
+
+app = Flask(__name__, template_folder='templates')
+app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+app.config.update(MAX_CONTENT_LENGTH=25 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SAMESITE='Lax', TEMPLATES_AUTO_RELOAD=True)
+
+
+# ------------------------------------------------------------------ usuários
+def load_users() -> dict:
+    """users.json (fora do Git) com hash scrypt/pbkdf2. Gere com: python app/gerenciar_usuarios.py"""
+    if USERS_FILE.exists():
+        try:
+            return json.loads(USERS_FILE.read_text(encoding='utf-8'))
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def save_users(users: dict) -> None:
+    try:
+        USERS_FILE.write_text(json.dumps(users, indent=2, ensure_ascii=False), encoding='utf-8')
+    except OSError:
+        pass   # disco somente-leitura (ex.: Render free): segue sem persistir tentativas
+
+
+def autenticar(usuario: str, senha: str) -> tuple[dict | None, str | None]:
+    u = usuario.strip().lower()
+    if DEMO and u == DEMO_USUARIO.lower():
+        if secrets.compare_digest(senha, DEMO_SENHA):
+            return {'email': 'demo@portfolio.dev', 'nome': 'Visitante'}, None
+        return None, 'Senha incorreta.'
+    users = load_users()
+    email = next((e for e, d in users.items() if u in (d.get('matricula', '').lower(), e.lower())), None)
+    if email is None:
+        return None, 'Usuário não encontrado.'
+    user = users[email]
+    if user.get('bloqueado'):
+        return None, 'Conta bloqueada após muitas tentativas. Fale com o administrador.'
+    if check_password_hash(user['senha'], senha):
+        user['tentativas'] = 0
+        save_users(users)
+        return {'email': email, 'nome': user.get('nome', email)}, None
+    user['tentativas'] = user.get('tentativas', 0) + 1
+    user['bloqueado'] = user['tentativas'] >= MAX_TENTATIVAS
+    save_users(users)
+    restantes = MAX_TENTATIVAS - user['tentativas']
+    return None, ('Conta bloqueada após 5 tentativas.' if restantes <= 0
+                  else f'Senha incorreta. Você ainda tem {restantes} tentativa(s).')
+
+
+def login_required(f):
+    @wraps(f)
+    def wrapper(*a, **kw):
+        if 'usuario' not in session:
+            return redirect(url_for('login'))
+        return f(*a, **kw)
+    return wrapper
+
+
+def api_login_required(f):
+    @wraps(f)
+    def wrapper(*a, **kw):
+        if 'usuario' not in session:
+            return jsonify({'erro': 'Não autenticado'}), 401
+        return f(*a, **kw)
+    return wrapper
+
+
+# ------------------------------------------------------------------ eventos (SSE)
+_clientes: list[tuple[str, queue.Queue]] = []
+_clientes_lock = threading.Lock()
+
+
+def _broadcast(evento: str, dados: dict, sid: str | None = None) -> None:
+    """Envia para todos (sid=None) ou só para as abas de uma sessão (upload na demo)."""
+    msg = f'event: {evento}\ndata: {json.dumps(dados)}\n\n'
+    with _clientes_lock:
+        for dono, q in list(_clientes):
+            if sid is None or dono == sid:
+                try:
+                    q.put_nowait(msg)
+                except queue.Full:
+                    _clientes.remove((dono, q))
+
+
+# ------------------------------------------------------------------ pipeline
+_pipeline_lock = threading.Lock()
+
+
+def rodar_pipeline() -> bool:
+    with _pipeline_lock:
+        r = subprocess.run([sys.executable, '-m', 'pipeline.run'], cwd=RAIZ)
+    if r.returncode == 0:
+        _broadcast('nova_planilha', {'msg': 'Dados atualizados pelo pipeline'})
+    return r.returncode == 0
+
+
+def _loop_pipeline() -> None:
+    while True:
+        time.sleep(INTERVALO_PIPELINE_MIN * 60)
+        rodar_pipeline()
+
+
+def _json_gold(nome: str):
+    p = GOLD / nome
+    if not p.exists():
+        return jsonify({}), 200
+    return Response(p.read_bytes(), mimetype='application/json')
+
+
+# ------------------------------------------------------------------ rotas: acesso
+@app.route('/', methods=['GET', 'POST'])
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if 'usuario' in session:
+        return redirect(url_for('selecionar'))
+    erro = None
+    if request.method == 'POST':
+        user, erro = autenticar(request.form.get('usuario', ''), request.form.get('senha', ''))
+        if user:
+            session.clear()
+            session.update(usuario=user['email'], nome=user['nome'], sid=uuid.uuid4().hex)
+            return redirect(url_for('selecionar'))
+    demo = {'usuario': DEMO_USUARIO, 'senha': DEMO_SENHA} if DEMO else None
+    return render_template('login.html', erro=erro, msg=request.args.get('msg'), demo=demo)
+
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
+
+@app.route('/selecionar')
+@login_required
+def selecionar():
+    return render_template('selecionar.html', nome=session.get('nome', 'Visitante'))
+
+
+# ------------------------------------------------------------------ rotas: Fiscalização
+@app.route('/dashboard')
+@login_required
+def dashboard():
+    return render_template('dashboard.html', nome=session.get('nome'), email=session.get('usuario'))
+
+
+@app.route('/dados/carregar')
+@api_login_required
+def dados_carregar():
+    return _json_gold('dados.json')
+
+
+@app.route('/dados/detalhes')
+@api_login_required
+def dados_detalhes():
+    return _json_gold('detalhes.json')
+
+
+@app.route('/dados/pontos')
+@api_login_required
+def dados_pontos():
+    return _json_gold('pontos.json')
+
+
+# ------------------------------------------------------------------ rotas: Pipeline
+@app.route('/pipeline')
+@login_required
+def pipeline_page():
+    return render_template('pipeline.html')
+
+
+@app.route('/api/pipeline')
+@api_login_required
+def pipeline_api():
+    return _json_gold('pipeline_run.json')
+
+
+# ------------------------------------------------------------------ rotas: PROG
+def _planilha_prog() -> Path:
+    """Na demo, cada visitante vê a própria planilha enviada; sem upload, a planilha demo."""
+    if DEMO:
+        p = PROG_SESSOES / f'{session.get("sid", "x")}.xlsx'
+        return p if p.exists() else PROG_DEMO
+    p = PROG_DIR / 'planilha_atual.xlsx'
+    return p if p.exists() else PROG_DEMO
+
+
+@app.route('/prog/')
+@login_required
+def prog_dashboard():
+    return render_template('prog_dashboard.html')
+
+
+@app.route('/prog/upload', methods=['POST'])
+@login_required
+def prog_upload():
+    f = request.files.get('file')
+    if f is None:
+        return jsonify({'ok': False, 'msg': 'Nenhum arquivo enviado.'}), 400
+    if not f.filename.lower().endswith('.xlsx'):
+        return jsonify({'ok': False, 'msg': 'Arquivo deve ser .xlsx.'}), 400
+    cabeca = f.stream.read(2)
+    f.stream.seek(0)
+    if cabeca != b'PK':
+        return jsonify({'ok': False, 'msg': 'Arquivo não é um .xlsx válido.'}), 400
+    destino = (PROG_SESSOES / f'{session["sid"]}.xlsx') if DEMO else (PROG_DIR / 'planilha_atual.xlsx')
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    f.save(destino)
+    ts = time.strftime('%d/%m/%Y %H:%M:%S')
+    _broadcast('nova_planilha', {'nome': f.filename, 'ts': ts, 'msg': f'Planilha atualizada às {ts}'},
+               sid=session['sid'] if DEMO else None)
+    return jsonify({'ok': True, 'msg': f'Planilha recebida às {ts}'})
+
+
+@app.route('/prog/planilha')
+@login_required
+def prog_download_planilha():
+    p = _planilha_prog()
+    if not p.exists():
+        return 'Nenhuma planilha carregada ainda.', 404
+    return send_file(p, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/prog/status')
+@login_required
+def prog_status():
+    p = _planilha_prog()
+    if p.exists():
+        return jsonify({'disponivel': True,
+                        'atualizada_em': time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(p.stat().st_mtime))})
+    return jsonify({'disponivel': False})
+
+
+@app.route('/prog/events')
+def prog_events():
+    if 'usuario' not in session:
+        return Response('Não autenticado', status=401)
+    q: queue.Queue = queue.Queue(maxsize=10)
+    item = (session.get('sid'), q)
+    with _clientes_lock:
+        _clientes.append(item)
+
+    def stream():
+        yield 'event: ping\ndata: {}\n\n'
+        try:
+            while True:
+                try:
+                    yield q.get(timeout=25)
+                except queue.Empty:
+                    yield 'event: ping\ndata: {}\n\n'
+        finally:
+            with _clientes_lock:
+                if item in _clientes:
+                    _clientes.remove(item)
+
+    return Response(stream(), mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+
+@app.route('/healthz')
+def healthz():
+    return jsonify({'ok': True, 'gold': (GOLD / 'dados.json').exists()})
+
+
+# ------------------------------------------------------------------ inicialização
+def iniciar() -> None:
+    if os.environ.get('RODAR_PIPELINE_NA_INICIALIZACAO', '1') == '1' and not (GOLD / 'dados.json').exists():
+        print('[app] camada gold não encontrada: rodando o pipeline uma vez...')
+        rodar_pipeline()
+    if INTERVALO_PIPELINE_MIN > 0:
+        threading.Thread(target=_loop_pipeline, daemon=True).start()
+
+
+iniciar()
+
+if __name__ == '__main__':
+    porta = int(os.environ.get('PORT', 5000))
+    print(f'  SEHAB Platform  ->  http://localhost:{porta}   (demo: {DEMO_USUARIO} / {DEMO_SENHA})')
+    app.run(host='0.0.0.0', port=porta, debug=False, threaded=True)

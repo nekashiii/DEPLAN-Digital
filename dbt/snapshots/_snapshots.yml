@@ -1,0 +1,14 @@
+version: 2
+
+snapshots:
+  - name: snap_processo_situacao
+    description: >
+      Histórico (SCD tipo 2) da etapa de cada processo. Uma linha por período em que o processo
+      ficou numa etapa: dbt_valid_from = carga em que entrou, dbt_valid_to = carga em que saiu.
+    relation: ref('int_processo_situacao')
+    config:
+      schema: snapshots
+      unique_key: processo
+      strategy: check
+      check_cols: [etapa_atual]
+      hard_deletes: invalidate

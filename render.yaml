@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: sehab-platform
+    runtime: python
+    buildCommand: pip install -r requirements.txt && python -m pipeline.backfill --inicio 2025-06-02 --dias 28
+    startCommand: gunicorn --chdir app app:app --workers 1 --threads 8 --timeout 120
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEMO_MODE
+        value: "1"
+      - key: FONTE
+        value: demo

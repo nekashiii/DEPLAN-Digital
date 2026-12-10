@@ -1,0 +1,114 @@
+name: pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 9 * * 1-5"      # dias úteis, 06:00 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Testes unitários
+        run: pytest -q -m "not slow"
+
+      - name: Histórico (backfill em ordem) + pipeline completo com testes e publicação
+        run: python -m pipeline.backfill --inicio 2026-01-05 --dias 28
+
+      - name: Teste ponta a ponta (contrato do dashboard)
+        run: pytest -q -m slow
+
+      - name: Documentação e linhagem do dbt
+        working-directory: dbt
+        env:
+          DUCKDB_PATH: ../data/warehouse/sehab.duckdb
+        run: dbt docs generate --profiles-dir . --static
+
+      - name: Relatório da execução
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open('data/gold/pipeline_run.json'))
+          print(f"## Pipeline: {r['status']} em {r['duracao_segundos']}s\n")
+          print('| etapa | segundos | status |\n|---|---|---|')
+          for e in r['etapas']:
+              print(f"| {e['etapa']} | {e['segundos']} | {e['status']} |")
+          t = [x for x in r.get('dbt', []) if x['tipo'] == 'test']
+          print(f"\n**Testes dbt:** {sum(x['status']=='pass' for x in t)}/{len(t)} passaram")
+          print('\n**Quarentena:**\n')
+          for q in r.get('quarentena', []):
+              print(f"- {q['tabela']}: {q['linhas']} ({q['motivo']})")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: camada-gold
+          path: data/gold/
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dbt/target
+
+  airflow:
+    name: DAG do Airflow (import + forma)
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_VERSION: "3.1.5"
+      AIRFLOW_HOME: /tmp/airflow
+      SEHAB_HOME: ${{ github.workspace }}
+      PYTHONPATH: ${{ github.workspace }}
+      DBT_EXECUTABLE: /tmp/dbt-venv/bin/dbt
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Airflow (com constraints oficiais) + Cosmos
+        run: |
+          pip install "apache-airflow==${AIRFLOW_VERSION}" \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.12.txt"
+          pip install astronomer-cosmos==1.16.0 duckdb==2.0.1 openpyxl faker requests pytest
+      - name: dbt num venv separado (como na imagem) + manifest
+        run: |
+          python -m venv /tmp/dbt-venv
+          /tmp/dbt-venv/bin/pip install dbt-duckdb==1.11.1 duckdb==2.0.1
+          cd dbt && DUCKDB_PATH=/tmp/parse.duckdb $DBT_EXECUTABLE parse --profiles-dir .
+      - run: pytest -q tests/test_dag.py
+
+  docker:
+    name: Imagens Docker + compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose build
+
+  docs:
+    if: github.ref == 'refs/heads/main'
+    needs: pipeline
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}static_index.html
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

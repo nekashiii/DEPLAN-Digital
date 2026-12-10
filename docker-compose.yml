@@ -1,0 +1,100 @@
+# docker compose up -d
+#   Airflow ............ http://localhost:8080
+#   Dashboard SEHAB .... http://localhost:5000   (demo / demo)
+#
+# O Airflow escreve em ./data (DuckDB + JSON da camada gold) e o site lê dali.
+
+x-airflow: &airflow
+  build:
+    context: .
+    dockerfile: airflow/Dockerfile
+  image: sehab-airflow:latest
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-troque-este-segredo-local}
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"     # ambiente local de demo: sem login
+    AIRFLOW__COSMOS__ENABLE_TELEMETRY: "false"
+    FONTE: ${FONTE:-demo}
+    SEED_HISTORICO: ${SEED_HISTORICO:-1}
+  volumes:
+    - ./data:/opt/sehab/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 10
+
+  airflow-init:
+    <<: *airflow
+    user: "0:0"
+    restart: "no"
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        mkdir -p /opt/sehab/data/warehouse /opt/sehab/data/gold /opt/sehab/data/raw
+        chown -R ${AIRFLOW_UID:-50000}:0 /opt/sehab/data
+        como_airflow() { runuser -u airflow -- env HOME=/home/airflow PATH=/home/airflow/.local/bin:$$PATH "$$@"; }
+        como_airflow airflow db migrate
+        # 1a subida: reconstrói o histórico dos snapshots, em ordem, até alguns dias atrás.
+        # Daí pra frente quem alimenta o histórico é a DAG agendada.
+        if [ "$${SEED_HISTORICO:-1}" = "1" ] && [ ! -f "$$DUCKDB_PATH" ]; then
+          como_airflow python -m pipeline.backfill --dias 21 --fim "$$(date -d '-3 day' +%F)"
+        fi
+
+  airflow-apiserver:
+    <<: *airflow
+    command: api-server
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      airflow-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/api/v2/version"]
+      interval: 10s
+      retries: 20
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on:
+      postgres: {condition: service_healthy}
+      airflow-init: {condition: service_completed_successfully}
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: dag-processor
+    depends_on:
+      postgres: {condition: service_healthy}
+      airflow-init: {condition: service_completed_successfully}
+
+  web:
+    build: .
+    image: sehab-web:latest
+    ports: ["5000:5000"]
+    environment:
+      DEMO_MODE: "1"
+      RODAR_PIPELINE_NA_INICIALIZACAO: "0"   # quem gera os dados aqui é o Airflow
+    volumes:
+      - ./data:/app/data
+
+volumes:
+  airflow-db:

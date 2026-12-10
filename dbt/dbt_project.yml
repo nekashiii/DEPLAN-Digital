@@ -1,0 +1,31 @@
+name: sehab
+version: '2.0.0'
+config-version: 2
+profile: sehab
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  sehab:
+    staging:
+      +schema: silver
+      +materialized: table
+    intermediate:
+      +schema: silver
+      +materialized: view
+    marts:
+      +schema: gold
+      +materialized: table
+
+seeds:
+  sehab:
+    +schema: gold
+
+flags:
+  send_anonymous_usage_stats: false
