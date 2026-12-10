@@ -97,7 +97,9 @@ def _linhas(con, sql: str):
     """Executa o SELECT da categoria acrescentando lat/lon/subprefeitura, na ordem do arquivo de origem."""
     q = sql.strip().rstrip(';')
     corpo, _, onde = q.partition(' FROM ')
-    sql_geo = f'{corpo}, lat AS __lat, lon AS __lon, subprefeitura_nome AS "Subprefeitura" FROM {onde}'
+    # ORDER BY _linha: sem ele o DuckDB (paralelo) devolve as linhas em ordem diferente a cada execução
+    sql_geo = (f'{corpo}, lat AS __lat, lon AS __lon, subprefeitura_nome AS "Subprefeitura" FROM {onde} '
+               'ORDER BY _linha')
     rel = con.execute(sql_geo)
     cols = [d[0] for d in rel.description]
     linhas, pontos = [], []
