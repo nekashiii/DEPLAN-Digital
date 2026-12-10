@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import sys
 from pathlib import Path
 
 import duckdb
@@ -82,6 +83,19 @@ def geo() -> dict:
 
 
 # ------------------------------------------------------------------ dbt
+# Versões em que o dbt-core travado em requirements.txt roda. Fora disso ele quebra com erros
+# obscuros do mashumaro (ex.: 'Field "schema" ... is not serializable' no Python 3.15).
+PYTHON_DBT = ((3, 12), (3, 13))
+
+
+def _checar_python_do_dbt(versao: tuple[int, int] | None = None) -> None:
+    v = versao or sys.version_info[:2]
+    if not PYTHON_DBT[0] <= v <= PYTHON_DBT[-1]:
+        raise RuntimeError(
+            f'o dbt não roda no Python {v[0]}.{v[1]}: use {PYTHON_DBT[0][0]}.{PYTHON_DBT[0][1]} a '
+            f'{PYTHON_DBT[-1][0]}.{PYTHON_DBT[-1][1]} (veja .python-version e a seção "Sem Docker" do README).')
+
+
 def dbt(comando: str = 'build', data_referencia=None, select: str | None = None) -> list[dict]:
     """Roda o dbt e devolve o resultado de cada nó.
 
@@ -108,6 +122,7 @@ def dbt(comando: str = 'build', data_referencia=None, select: str | None = None)
         sucesso = proc.returncode == 0
         excecao = (proc.stdout + proc.stderr)[-2000:]
     else:
+        _checar_python_do_dbt()
         from dbt.cli.main import dbtRunner
         res = dbtRunner().invoke(args)
         resultados = []

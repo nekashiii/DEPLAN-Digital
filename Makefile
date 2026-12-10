@@ -1,9 +1,12 @@
 PY ?= python
 
-.PHONY: setup dados pipeline historico dbt-docs testes app airflow-up airflow-down limpar
+.PHONY: setup lock dados pipeline historico dbt-docs testes app airflow-up airflow-down limpar
 
-setup:            ## instala as dependências
+setup:            ## instala as dependências (versões travadas)
 	$(PY) -m pip install -r requirements.txt
+
+lock:             ## regera requirements.txt a partir de requirements.in (precisa do uv)
+	uv pip compile requirements.in --universal --python-version 3.12 --no-header -o requirements.txt
 
 dados:            ## só gera as planilhas fictícias em data/raw
 	$(PY) -m pipeline.generate_fake_data
