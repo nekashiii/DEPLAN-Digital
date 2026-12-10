@@ -55,7 +55,7 @@ def _ler_aba(ws, contrato: dict):
 
     if contrato['modo'] == 'cabecalho':
         # cabeçalho = 1ª linha (entre as 5 primeiras) que tem a maioria das colunas do contrato
-        melhor, idx_cab, mapa = -1, None, {}
+        melhor, idx_cab, mapa = 0, None, {}          # precisa reconhecer ao menos 1 coluna
         for i, row in linhas_excel[:5]:
             m = {}
             for j, h in enumerate(row):

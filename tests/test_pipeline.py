@@ -192,3 +192,52 @@ def test_dbt_recusa_python_sem_suporte_com_mensagem_clara():
     for v in [(3, 11), (3, 15)]:
         with pytest.raises(RuntimeError, match=r'o dbt não roda no Python'):
             _checar_python_do_dbt(v)
+
+
+# ---------------------------------------------------------------- bordas (endereço, cabeçalho)
+@pytest.mark.parametrize(('endereco', 'chave'), [
+    ('Rua X, 10', 'rua x'),
+    ('rua  x,  10', 'rua x'),
+    ('Rua X nº 12', 'rua x'),
+    ('Rua X, S/N', 'rua x'),
+    ('Av. Paulista 1000', 'avenida paulista'),
+    ('Avenida Paulista, 1000 - apto 4', 'avenida paulista'),
+    ('R. Nandiras', 'rua nandiras'),
+    ('Rua 25 de Março', 'rua 25 de marco'),                 # número de data faz parte do nome
+    ('R. 25 de Março 300', 'rua 25 de marco'),
+    ('Rua 1 Itaquera', 'rua 1 itaquera'),                   # número logo depois do tipo também
+    ('Praça 3', 'praca 3'),
+    (None, ''),
+])
+def test_chave_rua_separa_o_nome_do_numero_do_imovel(endereco, chave):
+    assert geo.chave_rua(endereco) == chave
+
+
+def test_ruas_com_numero_no_nome_nao_viram_a_mesma_rua():
+    # antes "Rua 1 de Maio" e "Rua 10 de Fevereiro" viravam a chave "rua" e uma levava o ponto da outra
+    chaves = {geo.chave_rua(n) for n in ('Rua 1 de Maio', 'Rua 10 de Fevereiro', 'Avenida 23 de Maio', 'Rua')}
+    assert len(chaves) == 4
+
+
+def test_aba_sem_cabecalho_reconhecivel_e_schema_drift():
+    from pipeline.ingest import _ler_aba
+    ws = Workbook().active
+    for linha in (['lixo', 'qualquer'], ['1', '2'], ['a', 'b']):
+        ws.append(linha)
+    contrato = {'modo': 'cabecalho', 'aba': 'Teste', 'colunas': {'sei': ['nsei']}}   # sem 'obrigatorias'
+    with pytest.raises(SchemaDriftError, match='cabeçalho não encontrado'):
+        _ler_aba(ws, contrato)
+
+
+@pytest.mark.slow
+def test_pipeline_e_deterministico():
+    """Rodar duas vezes o mesmo dia publica exatamente os mesmos dados (idempotência)."""
+    from pipeline.run import main
+    from pipeline.steps import GOLD
+
+    def publicado():
+        return {f: json.loads((GOLD / f).read_text(encoding='utf-8')) for f in ('detalhes.json', 'pontos.json')}
+    assert main([]) == 0
+    primeiro = publicado()
+    assert main(['--pular-extract']) == 0
+    assert publicado() == primeiro

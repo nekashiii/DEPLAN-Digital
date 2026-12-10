@@ -13,7 +13,8 @@ select
     c.data_notificacao,
     g.lat, g.lon,
     g.subprefeitura,
-    coalesce(s.subprefeitura_nome, 'Não localizado') as subprefeitura_nome
+    coalesce(s.subprefeitura_nome, 'Não localizado') as subprefeitura_nome,
+    c._linha
 from {{ ref('stg_construtora') }} c
 left join {{ ref('dim_empresa') }} e using (cnpj)
 left join {{ ref('int_geo_enderecos') }} g on g.endereco_original = c.endereco_original

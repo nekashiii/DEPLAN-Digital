@@ -117,8 +117,20 @@ _ABREV = [(r'^r ', 'rua '), (r'^av ', 'avenida '), (r'^al ', 'alameda '), (r'^tv
 
 
 def chave_rua(endereco: str | None) -> str:
-    """Nome da rua normalizado, sem número/complemento e com abreviações expandidas ('R.' -> 'rua')."""
-    t = norm_endereco(re.split(r',|\bn[º°o.]?\s*\d|\s\d', str(endereco or ''), maxsplit=1)[0])
+    """Nome da rua normalizado, sem número/complemento e com abreviações expandidas ('R.' -> 'rua').
+
+    Número faz parte do nome quando vem logo depois do tipo ("Rua 1 Itaquera") ou de uma data
+    ("Rua 25 de Março"); depois de vírgula, de "nº" ou no meio/fim do nome é o número do imóvel.
+    """
+    base = re.split(r',|\bn[º°o.]?\s*\d', str(endereco or ''), maxsplit=1)[0]
+    palavras = norm_endereco(base).split()
+    nome: list[str] = []
+    for i, p in enumerate(palavras):
+        data = i + 1 < len(palavras) and palavras[i + 1] in ('de', 'da', 'do')
+        if p.isdigit() and i >= 2 and not data:
+            break                                          # daqui para frente é o número do imóvel
+        nome.append(p)
+    t = ' '.join(nome)
     for padrao, troca in _ABREV:
         t = re.sub(padrao, troca, t)
     return t
