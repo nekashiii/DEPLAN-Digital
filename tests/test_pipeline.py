@@ -176,3 +176,12 @@ def test_com_ruas_reais_o_endereco_cai_sobre_a_rua(tmp_path, monkeypatch):
         assert ponto is None or ponto == geo.ponto_da_rua(e)
     finally:
         geo.ruas.cache_clear(); geo._indice_ruas.cache_clear()
+
+
+def test_dbt_recusa_python_sem_suporte_com_mensagem_clara():
+    from pipeline.steps import _checar_python_do_dbt
+    _checar_python_do_dbt((3, 12))
+    _checar_python_do_dbt((3, 13))
+    for v in [(3, 11), (3, 15)]:
+        with pytest.raises(RuntimeError, match=r'o dbt não roda no Python'):
+            _checar_python_do_dbt(v)

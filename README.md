@@ -172,9 +172,11 @@ Daí pra frente o scheduler roda a DAG nos dias úteis; para rodar agora: botão
 
 ### Sem Docker
 
+Precisa de **Python 3.12 ou 3.13** (o dbt ainda não roda no 3.14+; a versão do projeto está em `.python-version`).
+
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+python3.12 -m venv .venv && source .venv/bin/activate   # Windows: py -3.12 -m venv .venv && .venv\Scripts\activate
+pip install -r requirements.txt     # versões travadas (geradas de requirements.in por `make lock`)
 
 python -m pipeline.backfill   # histórico: roda o pipeline quinzenalmente de jan/2025 até hoje (~3 min)
 python -m pipeline.run        # uma carga só (hoje): extract -> bronze -> geo -> dbt build -> JSON (~6 s)
