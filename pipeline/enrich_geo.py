@@ -5,7 +5,8 @@ Incremental: cada endereço (normalizado) é geocodificado UMA vez e fica no cac
 que sobrevive entre execuções. A cada rodada só vão para o geocodificador os endereços novos.
 
 Provedores:
-  - 'simulado' (padrão / demo): determinístico, sem rede. Sorteia um ponto real dentro de uma
+  - 'simulado' (padrão / demo): determinístico, sem rede. Se a rua está em pipeline/ref/ruas_sp.csv
+    (ruas reais do OpenStreetMap), devolve o ponto sobre a rua; senão sorteia um ponto dentro de uma
     subprefeitura a partir do hash do endereço e "falha" em ~4% dos casos e em endereços S/N,
     para o pipeline ter que lidar com endereço não localizado, como acontece de verdade.
   - 'nominatim': OpenStreetMap (1 consulta/s, como no sistema original). Use só com dados reais.
@@ -25,14 +26,9 @@ import duckdb
 
 from . import geo
 
-# pesos: empreendimentos HIS/HMP de mercado se concentram no centro expandido
-_PESOS = {s: 1.0 for s in geo.SUBPREFEITURAS}
-_PESOS.update({'SE': 6, 'PINHEIROS': 5, 'VILA MARIANA': 5, 'MOOCA': 5, 'LAPA': 4, 'BUTANTA': 3,
-               'SANTO AMARO': 3, 'IPIRANGA': 3, 'SANTANA-TUCURUVI': 3, 'PENHA': 2, 'VILA PRUDENTE': 2,
-               'JABAQUARA': 2, 'CASA VERDE-CACHOEIRINHA': 2, 'PARELHEIROS': 0.2, 'PERUS': 0.3})
-
-
 def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
+    """Sem rede e determinístico. Rua presente em pipeline/ref/ruas_sp.csv -> ponto sobre a rua real;
+    senão, ponto sorteado dentro de uma subprefeitura. ~4% e endereços S/N "não são localizados"."""
     chave = geo.norm_endereco(endereco)
     if not chave or re.search(r'\bs n\b', chave):
         return None
@@ -40,7 +36,10 @@ def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
     rng = random.Random(semente)
     if rng.random() < 0.04:
         return None
-    sub = rng.choices(list(_PESOS), weights=list(_PESOS.values()))[0]
+    ponto = geo.ponto_da_rua(endereco)
+    if ponto:
+        return ponto
+    sub = rng.choices(list(geo.PESOS_SUB), weights=list(geo.PESOS_SUB.values()))[0]
     return geo.ponto_aleatorio_em(sub, rng)
 
 

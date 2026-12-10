@@ -28,12 +28,14 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import random
+import re
 from pathlib import Path
 
 from faker import Faker
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
+from . import geo
 from .contracts import ARQ_HISHMP, ARQ_RESUMO
 
 NBSP = '\xa0'
@@ -165,7 +167,17 @@ class Mundo:
         return base + r.choice([' LTDA', ' SPE LTDA', ' S.A.', ' Ltda', ''])
 
     def _endereco(self) -> str:
+        """Com pipeline/ref/ruas_sp.csv: nome de uma rua residencial real (geografia real, sem número de
+        imóvel, para não apontar para nenhum prédio de verdade). Sem o CSV: rua inventada pelo Faker."""
         r = self.rng
+        ruas = geo.ruas()
+        if ruas:
+            subs = [s for s in ruas if ruas[s]]
+            sub = r.choices(subs, weights=[geo.PESOS_SUB.get(s, 1.0) for s in subs])[0]
+            rua = r.choice(ruas[sub])['logradouro']
+            rua = re.sub(r'^Rua ', 'R. ', rua) if r.random() < 0.2 else rua
+            rua = re.sub(r'^Avenida ', 'Av. ', rua) if r.random() < 0.3 else rua
+            return f'{rua}, S/N' if r.random() < 0.03 else rua
         rua = f'{r.choice(TIPOS_RUA)} {self.fake.street_name().split(" ", 1)[-1]}'
         if r.random() < 0.03:
             return f'{rua}, S/N'

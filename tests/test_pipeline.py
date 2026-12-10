@@ -125,3 +125,54 @@ def test_carga_fora_de_ordem_e_barrada():
     checar_ordem(con, '2026-01-11')
     with pytest.raises(CargaForaDeOrdem):
         checar_ordem(con, '2026-01-09')
+
+
+# ---------------------------------------------------------------- ruas reais (OpenStreetMap)
+def _overpass_falso():
+    """Resposta no formato do Overpass, com ruas sorteadas dentro de algumas subprefeituras."""
+    import random
+    from pipeline import geo
+    rng, els = random.Random(1), []
+    for i, sub in enumerate(['SE', 'PINHEIROS', 'MOOCA', 'LAPA'] * 5):
+        lat, lon = geo.ponto_aleatorio_em(sub, rng)
+        g = [{'lat': lat + k * 1e-4, 'lon': lon} for k in range(-1, 2)]
+        # sem número no fim do nome: para o geocodificador "Rua X 3" é a "Rua X", imóvel 3
+        nome = ['Alfa', 'Beta', 'Gama', 'Delta', 'Omega'][i // 4]
+        els.append({'tags': {'name': f'Rua Teste {sub.title()} {nome}'}, 'geometry': g})
+    els += [{'tags': {'name': 'Rua A'}, 'geometry': g},                      # genérica: fora
+            {'tags': {'name': 'Viela Sete'}, 'geometry': g},                 # viela: fora
+            {'tags': {'name': 'Rua Sem Saída'}, 'geometry': g},              # rótulo, não nome: fora
+            {'tags': {'name': 'Rua Duplicada'}, 'geometry': els[0]['geometry']},   # nome em 2 subs: fora
+            {'tags': {'name': 'rua duplicada'}, 'geometry': els[1]['geometry']}]   # (mesmo com outra caixa)
+    return els
+
+
+def test_selecao_de_ruas_osm_filtra_genericas_e_ambiguas():
+    from pipeline.tools.baixar_ruas_osm import selecionar
+    linhas = selecionar(_overpass_falso(), por_sub_n=3, seed=0)
+    nomes = {l['logradouro'] for l in linhas}
+    assert not {'Rua A', 'Viela Sete', 'Rua Sem Saída', 'Rua Duplicada', 'rua duplicada'} & nomes
+    assert len(linhas) == 12                                   # 4 subprefeituras x 3
+    assert all(l['subprefeitura'] in {'SE', 'PINHEIROS', 'MOOCA', 'LAPA'} for l in linhas)
+
+
+def test_com_ruas_reais_o_endereco_cai_sobre_a_rua(tmp_path, monkeypatch):
+    from pipeline import enrich_geo, geo
+    from pipeline.generate_fake_data import Mundo
+    from pipeline.tools.baixar_ruas_osm import gravar, selecionar
+    csv = tmp_path / 'ruas.csv'
+    gravar(selecionar(_overpass_falso(), por_sub_n=5, seed=0), csv)
+    monkeypatch.setattr(geo, 'RUAS_CSV', csv)
+    geo.ruas.cache_clear(); geo._indice_ruas.cache_clear()
+    try:
+        reais = {r['logradouro'] for lista in geo.ruas().values() for r in lista}
+        enderecos = [p['endereco'] for p in Mundo(seed=5).processos]
+        sem_sn = [e for e in enderecos if 'S/N' not in e]
+        # todo endereço é uma rua do CSV (às vezes abreviada: "R. ...") e não tem número de imóvel
+        assert all(geo.chave_rua(e) in {geo.chave_rua(r) for r in reais} for e in sem_sn)
+        assert not any(ch.isdigit() for e in sem_sn for ch in e.split(' ', 1)[0])
+        e = next(e for e in sem_sn if e.startswith('R. ')) if any(e.startswith('R. ') for e in sem_sn) else sem_sn[0]
+        ponto = enrich_geo.geocodificar_simulado(e)
+        assert ponto is None or ponto == geo.ponto_da_rua(e)
+    finally:
+        geo.ruas.cache_clear(); geo._indice_ruas.cache_clear()
