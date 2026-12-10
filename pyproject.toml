@@ -1,0 +1,25 @@
+# Só configuração de ferramentas: as dependências ficam em requirements.in / requirements.txt.
+[project]
+name = "sehab-platform"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"   # o dbt-core ainda não roda no 3.14+
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["dbt/target", "dbt/dbt_packages"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["pipeline", "app"]
+ignore_missing_imports = true
+check_untyped_defs = true
+
+# O gerador de dados fictícios guarda o "mundo" em dicts heterogêneos (dict[str, object]).
+# Tipar direito pede TypedDicts para processo/fluxo; até lá, fica fora da checagem.
+[[tool.mypy.overrides]]
+module = "pipeline.generate_fake_data"
+ignore_errors = true

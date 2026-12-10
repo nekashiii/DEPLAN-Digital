@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
@@ -36,7 +37,8 @@ DETALHES_SQL: dict[str, str] = {
                   FROM gold.fct_etapa_processo WHERE etapa = 'multas_totais' ''',
     'multadas': f'''SELECT {_ETAPA_BASE}, status AS "Status", endereco AS "Endereço"
                     FROM gold.fct_etapa_processo WHERE etapa = 'multas_totais' AND unidades_multadas > 0''',
-    'cobradas': f'''SELECT {_ETAPA_BASE}, data_publicacao AS "Publicação da multa", data_cobranca AS "Cobrança da multa",
+    'cobradas': f'''SELECT {_ETAPA_BASE}, data_publicacao AS "Publicação da multa",
+                           data_cobranca AS "Cobrança da multa",
                            status AS "Status do pagamento", fase_administrativa AS "Fase administrativa"
                     FROM gold.fct_etapa_processo WHERE etapa = 'multas_cobradas' ''',
     'canceladas': f'''SELECT {_ETAPA_BASE}, status_texto AS "Status", data_status AS "Data do status"
@@ -51,7 +53,8 @@ DETALHES_SQL: dict[str, str] = {
     'aguAJ': '''SELECT "processo" AS "Nº Processo", empresa AS "Empresa", unidades AS "Unidades",
                        unidades_multadas AS "Unid. multadas", status AS "Observação"
                 FROM gold.fct_etapa_processo WHERE etapa = 'aguardando_aj' ''',
-    'notificados': '''SELECT status AS "Status", sei AS "Nº SEI", empresa AS "Empresa", empreendimento AS "Empreendimento",
+    'notificados': '''SELECT status AS "Status", sei AS "Nº SEI", empresa AS "Empresa",
+                             empreendimento AS "Empreendimento",
                              endereco AS "Endereço", his1 AS "HIS 1", his2 AS "HIS 2", hmp AS "HMP",
                              data_notificacao AS "Data da notificação"
                       FROM gold.fct_notificacao''',
@@ -99,7 +102,7 @@ def _linhas(con, sql: str):
     cols = [d[0] for d in rel.description]
     linhas, pontos = [], []
     for row in rel.fetchall():
-        reg = dict(zip(cols, row))
+        reg = dict(zip(cols, row, strict=True))
         lat, lon = reg.pop('__lat'), reg.pop('__lon')
         linhas.append({k: _valor(v) for k, v in reg.items()})
         pontos.append([round(lat, 6), round(lon, 6)] if lat is not None else None)
@@ -111,8 +114,11 @@ def exportar(con: duckdb.DuckDBPyConnection, gold_dir: Path, extras: dict | None
     agora = dt.datetime.now().strftime('%d/%m/%Y %H:%M')
 
     rel = con.execute('SELECT * FROM gold.mart_kpis')
-    dados = {k: (float(v) if isinstance(v, float) else int(v or 0))
-             for k, v in zip([d[0] for d in rel.description], rel.fetchone())}
+    kpis = rel.fetchone()
+    if kpis is None:
+        raise RuntimeError('gold.mart_kpis está vazio: o dbt não gerou os KPIs')
+    dados: dict[str, Any] = {k: (float(v) if isinstance(v, float) else int(v or 0))
+                             for k, v in zip([d[0] for d in rel.description], kpis, strict=True)}
 
     detalhes, pontos = {}, {}
     for cat, sql in DETALHES_SQL.items():
@@ -124,7 +130,7 @@ def exportar(con: duckdb.DuckDBPyConnection, gold_dir: Path, extras: dict | None
         por_sub = dict(con.execute('''SELECT subprefeitura, valor FROM gold.mart_mapa_subprefeitura
                                       WHERE categoria = ? AND subprefeitura IS NOT NULL''', [cat]).fetchall())
         nao = con.execute('''SELECT coalesce(sum(valor), 0) FROM gold.mart_mapa_subprefeitura
-                             WHERE categoria = ? AND subprefeitura IS NULL''', [cat]).fetchone()[0]
+                             WHERE categoria = ? AND subprefeitura IS NULL''', [cat]).fetchone()[0]  # type: ignore[index]
         loc = sum(por_sub.values())
         cats[cat] = {'rotulo': rotulo, 'unidade': unidade, 'total': int(loc + nao), 'localizado': int(loc),
                      'pendente': 0, 'naoLocalizado': int(nao), 'porSub': {k: int(v) for k, v in por_sub.items()}}

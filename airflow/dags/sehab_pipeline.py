@@ -123,10 +123,10 @@ def sehab_pipeline():
         q = x['qualidade']
         if x['geocodificar'] and q:
             dur = (datetime.fromisoformat(q['fim']) - datetime.fromisoformat(x['geocodificar']['fim'])).total_seconds()
+            modelos = len(transformar.children) if hasattr(transformar, 'children') else None
             etapas.append({'etapa': 'dbt: silver + snapshot + gold + testes', 'camada': 'silver/gold',
                            'segundos': round(dur, 2), 'status': 'ok',
-                           'detalhes': {'modelos': len(transformar.children) if hasattr(transformar, 'children') else None,
-                                        'snapshots': 1, 'testes': q['testes']}})
+                           'detalhes': {'modelos': modelos, 'snapshots': 1, 'testes': q['testes']}})
         if x['publicar']:
             etapas.append({'etapa': 'Serve: publica JSON para o dashboard', 'camada': 'serve',
                            'segundos': seg(x['publicar']), 'status': 'ok',

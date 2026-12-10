@@ -12,6 +12,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
@@ -110,6 +111,7 @@ def dbt(comando: str = 'build', data_referencia=None, select: str | None = None)
         args += ['--select', select, '--indirect-selection', 'cautious']
 
     executavel = os.environ.get('DBT_EXECUTABLE')
+    excecao: str | BaseException | None
     if executavel:
         import subprocess
         proc = subprocess.run([executavel, *args], capture_output=True, text=True)
@@ -126,7 +128,8 @@ def dbt(comando: str = 'build', data_referencia=None, select: str | None = None)
         from dbt.cli.main import dbtRunner
         res = dbtRunner().invoke(args)
         resultados = []
-        for r in (res.result or []):
+        brutos_dbt: Any = res.result or []     # RunExecutionResult no build/run/test
+        for r in brutos_dbt:
             node = r.node
             resultados.append({'nome': node.name, 'tipo': getattr(node.resource_type, 'value', str(node.resource_type)),
                                'status': str(getattr(r.status, 'value', r.status)),
@@ -158,7 +161,7 @@ def serve(data_referencia=None) -> dict:
 # ------------------------------------------------------------------ relatório
 def _q(con, sql: str, campos: tuple) -> list[dict]:
     try:
-        return [dict(zip(campos, r)) for r in con.execute(sql).fetchall()]
+        return [dict(zip(campos, r, strict=True)) for r in con.execute(sql).fetchall()]
     except duckdb.Error:
         return []
 
@@ -179,7 +182,7 @@ def relatorio(carga_id: str, data_referencia, fonte: str, etapas: list[dict], db
             camadas = []
             for schema, tabela in con.execute('''SELECT schema_name, table_name FROM duckdb_tables()
                     WHERE schema_name IN ('bronze','silver','gold','geo','snapshots') ORDER BY 1, 2''').fetchall():
-                n = con.execute(f'SELECT count(*) FROM "{schema}"."{tabela}"').fetchone()[0]
+                n = con.execute(f'SELECT count(*) FROM "{schema}"."{tabela}"').fetchone()[0]  # type: ignore[index]
                 camadas.append({'camada': schema, 'tabela': tabela, 'linhas': n})
             rel['camadas'] = camadas
             rel['quarentena'] = _q(con, '''SELECT tabela, motivo, count(*) FROM silver.stg_rejeitados
