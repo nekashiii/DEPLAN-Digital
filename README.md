@@ -130,6 +130,10 @@ CNPJ com 14 dígitos, multa não negativa, **reconciliação** (KPI = soma do fa
 das linhas caírem na quarentena, cobertura mínima de geocodificação e integridade do histórico.
 Teste de severidade `error` falhou → `publicar` não roda e o painel continua na última versão boa.
 
+**Determinístico**: rodar o mesmo dia duas vezes publica exatamente os mesmos JSONs (há teste para isso). Empate na
+grafia oficial da empresa tem desempate fixo e o export sai na ordem da planilha (`ORDER BY _linha`), em vez da ordem
+em que o DuckDB terminou cada thread. Sem isso, um diff entre duas cargas mostraria "mudanças" que não existem.
+
 ### Decisões
 - **DuckDB + dbt** em vez de um banco servidor: o volume é de milhares de linhas, roda em segundos num arquivo só,
   e o dbt dá SQL versionado, testes, documentação e linhagem.
@@ -146,6 +150,15 @@ Teste de severidade `error` falhou → `publicar` não roda e o painel continua 
   (`pipeline/ref/ruas_sp.csv`, sem número de imóvel) e o ponto no mapa fica sobre a rua, então o Street View mostra
   cidade de verdade. Empresas, processos e multas continuam inventados, para não ligar multa falsa a um prédio real.
   Dados de ruas © colaboradores do OpenStreetMap (ODbL).
+- **Versões travadas**: `requirements.in` lista o que o projeto usa; `requirements.txt` é o lock gerado pelo `uv`
+  (`make lock`), o mesmo no Docker, no CI e no Render. Python fixado em 3.12 (`.python-version`): o dbt ainda não roda
+  no 3.14+, e o pipeline recusa versões fora de 3.12–3.13 com uma mensagem clara em vez de um erro obscuro.
+- **Site simples de propósito (1 processo)**: o servidor só lê a camada gold; as notificações em tempo real (SSE)
+  ficam em memória e o pipeline, quando roda pelo site, é um subprocesso com lock. Isso exige gunicorn com 1 worker
+  (com threads), o que basta para o volume de um painel interno. Para escalar: Redis pub/sub no lugar da fila em
+  memória e o pipeline só pelo Airflow (já é assim no `docker compose`).
+- **Seguro por padrão**: o servidor não sobe com `DEMO_MODE=1` e dados reais (`FONTE` ≠ `demo`), nem fora do demo
+  sem `SECRET_KEY` (ou com o valor de exemplo).
 - **Dados fictícios de propósito**: os dados reais são de órgão público e têm CPF, CNPJ e endereços (LGPD).
   O gerador separa o "mundo" (empresas e processos que evoluem no tempo, a partir de uma semente) da "sujeira"
   (erros de digitação, formatos misturados, duplicatas), então dá para testar o pipeline com a bagunça real sem expor ninguém.
@@ -189,11 +202,12 @@ make dbt-docs                 # documentação e linhagem do dbt
 ### CI/CD
 `.github/workflows/pipeline.yml`, em todo push e nos dias úteis:
 
-1. **pipeline**: testes unitários, backfill + build completo com os 32 testes, teste ponta a ponta do contrato do
+1. **qualidade**: `ruff` (estilo e bugs comuns) e `mypy` (tipos), em versões fixas. Localmente: `make lint`.
+2. **pipeline**: testes unitários, backfill + build completo com os 32 testes, teste ponta a ponta do contrato do
    dashboard, `dbt docs` publicado no GitHub Pages e resumo da execução no job.
-2. **airflow**: instala Airflow 3 com as constraints oficiais + Cosmos e valida a DAG (importa sem erro, ordem das
+3. **airflow**: instala Airflow 3 com as constraints oficiais + Cosmos e valida a DAG (importa sem erro, ordem das
    etapas, Write-Audit-Publish, um task por modelo dbt, garantias de concorrência).
-3. **docker**: valida o `docker-compose.yml` e builda as imagens.
+4. **docker**: valida o `docker-compose.yml` e builda as imagens.
 
 **Render** (`render.yaml`): o build roda o backfill (histórico mensal) e o site sobe com gunicorn.
 
@@ -201,10 +215,10 @@ make dbt-docs                 # documentação e linhagem do dbt
 
 ```
 airflow/    dags/sehab_pipeline.py · Dockerfile (Airflow + Cosmos + dbt em venv próprio)
-pipeline/   steps (as etapas) · run (CLI) · backfill · extract · ingest (bronze) · contracts · enrich_geo · export · gerador fake
+pipeline/   steps (as etapas) · run (CLI) · backfill · extract · ingest (bronze) · contracts · enrich_geo · export · gerador fake · ref (ruas OSM) · tools (baixar ruas)
 dbt/        staging (silver) · intermediate · snapshots · marts (gold) · macros de limpeza · testes · seed das subprefeituras
 app/        Flask: login, seleção, Dashboard Fiscalização, Dashboard PROG, Pipeline de dados
-tests/      pytest: unidade, ponta a ponta e DAG
+tests/      pytest: unidade, bordas (endereço, cabeçalho), site (rotas, upload, config), ponta a ponta, determinismo e DAG
 docker-compose.yml   Postgres + Airflow (api-server, scheduler, dag-processor) + site
 ```
 
