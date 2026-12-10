@@ -1,0 +1,32 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: "Abas das planilhas como chegaram (tudo texto), carregadas por pipeline/ingest.py"
+    schema: bronze
+    tables:
+      - name: hishmp__construtora
+        description: "Fiscalização HIS e HMP > Processos Construtora (1 linha por empreendimento notificado)"
+      - name: hishmp__airbnb
+        description: "Fiscalização HIS e HMP > Processos Airbnb (1 linha por unidade denunciada)"
+      - name: hishmp__dacao
+        description: "Fiscalização HIS e HMP > Processos Dação"
+      - name: resumo__multas_totais
+      - name: resumo__multas_cobradas
+      - name: resumo__multas_canceladas
+      - name: resumo__aguardando_smul
+      - name: resumo__prazo_15_dias
+      - name: resumo__aguardando_aj
+      - name: resumo__alegacoes_finais
+      - name: resumo__recurso_prefeito
+      - name: _cargas
+        description: "Log de auditoria de cada carga (arquivo, sha256, linhas)"
+  - name: geo
+    description: "Cache de geocodificação (pipeline/enrich_geo.py)"
+    schema: geo
+    tables:
+      - name: cache
+        columns:
+          - name: chave
+            tests: [unique, not_null]
+      - name: enderecos_vistos

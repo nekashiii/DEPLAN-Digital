@@ -1,0 +1,77 @@
+version: 2
+
+models:
+  - name: dim_empresa
+    description: "Empresas (1 por CNPJ) com o nome mais usado e quantas grafias diferentes apareceram"
+    columns:
+      - name: cnpj
+        tests: [unique, not_null]
+
+  - name: dim_subprefeitura
+    columns:
+      - name: subprefeitura
+        tests: [unique, not_null]
+
+  - name: fct_notificacao
+    description: "Empreendimentos notificados com unidades HIS/HMP e localização"
+    columns:
+      - name: sei
+        tests: [unique, not_null]
+      - name: cnpj
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_empresa')
+                field: cnpj
+      - name: subprefeitura
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_subprefeitura')
+                field: subprefeitura
+
+  - name: fct_etapa_processo
+    description: "Processo em cada etapa do fluxo sancionatório, enriquecido com dados da notificação"
+    columns:
+      - name: processo
+        tests:
+          - relationships:
+              arguments:
+                to: ref('fct_notificacao')
+                field: sei
+              config: {severity: warn}
+      - name: subprefeitura
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_subprefeitura')
+                field: subprefeitura
+
+  - name: mart_kpis
+    description: "Indicadores do topo do dashboard (1 linha). Nomes de coluna = contrato com o front."
+    tests:
+      - linha_unica
+
+  - name: mart_mapa_subprefeitura
+    description: "Valor por subprefeitura em cada categoria do mapa de calor"
+    columns:
+      - name: categoria
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['notificados', 'unidFisc', 'multas', 'airbnb', 'dacao']
+
+  - name: mart_funil_sancionatorio
+    description: "Funil notificados -> multados -> cobrados -> pagos"
+
+  - name: mart_tempo_por_etapa
+    description: "Tempo de permanência em cada etapa do fluxo sancionatório (média, mediana e p90 em dias)"
+    columns:
+      - name: etapa
+        tests: [unique, not_null]
+      - name: media_dias
+        tests:
+          - nao_negativo
+
+  - name: mart_evolucao_etapas
+    description: "Processos por etapa em cada data de referência (série histórica)"

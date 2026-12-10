@@ -1,0 +1,25 @@
+# segredos e usuários
+.env
+users.json
+
+# dados reais NUNCA entram no repositório
+data/real/
+*.real.xlsx
+
+# artefatos gerados pelo pipeline (recriados a cada execução)
+data/raw/*.xlsx
+data/warehouse/
+data/gold/
+data/prog/sessoes/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+logs/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+dbt/.user.yml

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pipeline de dados · SEHAB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Archivo:wght@600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --sp1:#001240; --sp4:#1a4fd6; --sp5:#2563eb; --sp6:#3b82f6; --sp9:#dbeafe; --sp10:#eff6ff;
+  --bg:#f0f4fb; --card:#fff; --text:#0a1628; --text2:#1e3054; --muted:#5a6f96; --muted2:#8fa0bf;
+  --border:rgba(37,99,235,.11); --ok:#15803d; --okbg:#dcfce7; --warn:#a16207; --warnbg:#fef9c3;
+  --err:#b91c1c; --errbg:#fee2e2;
+  --bronze:#b45309; --silver:#64748b; --gold:#ca8a04;
+  --shadow-sm:0 2px 8px rgba(10,22,40,.08),0 1px 2px rgba(10,22,40,.04);
+  --f:'Plus Jakarta Sans',sans-serif; --f-num:'Archivo',sans-serif; --mono:'Space Mono',monospace;
+}
+body{font-family:var(--f);background:var(--bg);color:var(--text);line-height:1.5;-webkit-font-smoothing:antialiased}
+.topbar{background:linear-gradient(175deg,#001750 0%,#001040 100%);color:#fff;padding:1rem 2rem;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.topbar h1{font-size:1.05rem;font-weight:700}
+.topbar .sub{font-size:.72rem;color:rgba(255,255,255,.5)}
+.topbar a{color:#fff;text-decoration:none;font-size:.8rem;font-weight:600;background:rgba(255,255,255,.1);padding:.45rem .9rem;border-radius:9px}
+.topbar a:hover{background:rgba(255,255,255,.18)}
+.wrap{max-width:1180px;margin:0 auto;padding:1.6rem 2rem 3rem}
+.sec{font-size:.62rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:var(--muted2);margin:1.6rem 0 .7rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-sm);padding:1.1rem 1.2rem}
+.grid{display:grid;gap:1rem}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))} .g2{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)} .grid>*{min-width:0}
+@media(max-width:900px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))} .g2{grid-template-columns:minmax(0,1fr)}}
+.kpi .lbl{font-size:.72rem;color:var(--muted);font-weight:600}
+.kpi .val{font-family:var(--f-num);font-size:1.7rem;font-weight:800;color:var(--text2);line-height:1.2}
+.kpi .det{font-size:.7rem;color:var(--muted2)}
+.pill{display:inline-flex;align-items:center;gap:.35rem;font-size:.7rem;font-weight:700;padding:.2rem .6rem;border-radius:99px}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.warn{background:var(--warnbg);color:var(--warn)} .pill.err{background:var(--errbg);color:var(--err)}
+/* fluxo */
+.flow{display:flex;align-items:stretch;gap:.4rem;overflow-x:auto;padding-bottom:.3rem}
+.step{flex:1;min-width:150px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:.9rem;box-shadow:var(--shadow-sm);position:relative}
+.step .tag{font-size:.58rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:.15rem .5rem;border-radius:6px;display:inline-block;margin-bottom:.45rem;color:#fff}
+.step h3{font-size:.84rem;font-weight:700;color:var(--text2);margin-bottom:.25rem}
+.step p{font-size:.72rem;color:var(--muted)}
+.step .t{font-family:var(--mono);font-size:.68rem;color:var(--muted2);margin-top:.5rem}
+.arrow{display:flex;align-items:center;color:var(--muted2);font-size:1.1rem}
+.t-raw{background:#475569}.t-bronze{background:var(--bronze)}.t-geo{background:#0f766e}.t-silver{background:var(--silver)}.t-gold{background:var(--gold)}.t-serve{background:var(--sp5)}
+table{width:100%;border-collapse:collapse;font-size:.78rem}
+th{text-align:left;font-size:.64rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;padding:.5rem .4rem;border-bottom:1px solid var(--border)}
+td{padding:.45rem .4rem;border-bottom:1px solid rgba(37,99,235,.06);color:var(--text2)}
+td.num{text-align:right;font-family:var(--f-num);font-weight:700}
+td code{font-family:var(--mono);font-size:.7rem;background:var(--sp10);padding:.05rem .35rem;border-radius:5px;word-break:break-all}
+td:last-child{white-space:nowrap}
+.bar{height:22px;border-radius:6px;background:linear-gradient(90deg,var(--sp5),var(--sp6));min-width:2px}
+.funil-row{display:grid;grid-template-columns:150px 1fr 60px;gap:.6rem;align-items:center;margin:.35rem 0;font-size:.78rem}
+.funil-row .n{font-family:var(--f-num);font-weight:800;text-align:right;color:var(--text2)}
+.scroll{max-height:340px;overflow:auto}
+.layer-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:.4rem;vertical-align:middle}
+.note{font-size:.74rem;color:var(--muted);margin-top:.6rem}
+.erro-box{background:var(--errbg);color:var(--err);border-radius:12px;padding:1rem;font-weight:600;font-size:.85rem;display:none}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div>
+    <h1>Pipeline de dados · Fiscalização HIS/HMP</h1>
+    <div class="sub" id="sub">Planilhas → bronze → silver → gold → dashboard · dados fictícios</div>
+  </div>
+  <div style="display:flex;gap:.5rem">
+    <a href="/dashboard">Abrir dashboard</a>
+    <a href="/selecionar">Voltar</a>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="erro" class="erro-box"></div>
+
+  <div class="sec">Última execução</div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="lbl">Status</div><div class="val" id="k-status">–</div><div class="det" id="k-carga">–</div></div>
+    <div class="card kpi"><div class="lbl">Duração</div><div class="val" id="k-dur">–</div><div class="det" id="k-quando">–</div></div>
+    <div class="card kpi"><div class="lbl">Testes de qualidade</div><div class="val" id="k-testes">–</div><div class="det" id="k-testes-det">–</div></div>
+    <div class="card kpi"><div class="lbl">Linhas em quarentena</div><div class="val" id="k-quar">–</div><div class="det">ficam visíveis, não somem</div></div>
+  </div>
+
+  <div class="sec">Fluxo</div>
+  <div class="flow" id="flow"></div>
+
+  <div class="grid g2" style="margin-top:1rem">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem">
+        <b style="font-size:.88rem">Tabelas por camada</b><span class="pill ok" id="p-tabelas">–</span>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Camada</th><th>Tabela</th><th style="text-align:right">Linhas</th></tr></thead><tbody id="t-camadas"></tbody></table></div>
+    </div>
+    <div class="card">
+      <b style="font-size:.88rem">Funil sancionatório (gold)</b>
+      <div id="funil" style="margin-top:.6rem"></div>
+      <div class="note">Junção das duas planilhas pelo nº do processo SEI: a planilha HIS/HMP traz o empreendimento, o Resumo traz a etapa da multa.</div>
+    </div>
+  </div>
+
+
+  <div class="sec">Histórico · dbt snapshot (SCD tipo 2)</div>
+  <div class="grid g2">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.3rem">
+        <b style="font-size:.88rem">Processos por etapa ao longo do tempo</b><span class="pill ok" id="p-cargas">–</span>
+      </div>
+      <div id="evolucao"></div>
+      <div id="legenda" style="display:flex;flex-wrap:wrap;gap:.8rem;font-size:.7rem;color:var(--muted);margin-top:.4rem"></div>
+    </div>
+    <div class="card">
+      <b style="font-size:.88rem">Quanto tempo cada etapa leva</b>
+      <table style="margin-top:.5rem"><thead><tr><th>Etapa</th><th style="text-align:right">Mediana</th><th style="text-align:right">p90</th><th style="text-align:right">Agora</th></tr></thead><tbody id="t-tempo"></tbody></table>
+      <div class="note">Dias entre a carga em que o processo entrou na etapa e a carga em que saiu. Cada carga é uma foto das planilhas; o snapshot guarda só o que mudou.</div>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:1rem">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem">
+        <b style="font-size:.88rem">Testes (dbt)</b><span id="p-testes"></span>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Teste</th><th>Resultado</th></tr></thead><tbody id="t-testes"></tbody></table></div>
+    </div>
+    <div class="card">
+      <b style="font-size:.88rem">Quarentena (silver.stg_rejeitados)</b>
+      <table style="margin-top:.5rem"><thead><tr><th>Origem</th><th>Motivo</th><th style="text-align:right">Linhas</th></tr></thead><tbody id="t-quar"></tbody></table>
+      <div style="margin-top:.8rem;font-size:.7rem;color:var(--muted2);font-weight:700;text-transform:uppercase;letter-spacing:.08em">Exemplos</div>
+      <div class="scroll" style="max-height:180px"><table><tbody id="t-quar-ex"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const fmt = n => (n ?? 0).toLocaleString('pt-BR');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CAMADA = {raw:['t-raw','Extract'], bronze:['t-bronze','Bronze'], geo:['t-geo','Geo'], 'silver/gold':['t-silver','Silver + Gold'], serve:['t-serve','Serve']};
+const COR = {bronze:'var(--bronze)', silver:'var(--silver)', gold:'var(--gold)', geo:'#0f766e', snapshots:'#7c3aed'};
+const DESC = {
+  raw:'Planilhas de origem (.xlsx). Na demo, geradas com a mesma estrutura e sujeira das reais.',
+  bronze:'Cada aba vira tabela, tudo como texto, com linha de origem e hash. Coluna obrigatória sumiu? A carga para.',
+  geo:'Endereço → coordenada → subprefeitura (point-in-polygon). Cache incremental: só endereço novo é consultado.',
+  'silver/gold':'dbt: limpeza (datas em 3 formatos, R$, #REF!, duplicatas), junção das planilhas, snapshot do histórico e testes.',
+  serve:'Publica os JSON que o dashboard lê, com troca atômica dos arquivos.'
+};
+
+function detalheEtapa(e){
+  const d = e.detalhes || {};
+  if (e.camada === 'raw') return (d.arquivos||[]).length + ' planilhas';
+  if (e.camada === 'bronze') return fmt((d.tabelas||[]).reduce((s,t)=>s+t.linhas,0)) + ' linhas em ' + (d.tabelas||[]).length + ' tabelas';
+  if (e.camada === 'geo') return fmt(d.novos_geocodificados) + ' novos · ' + fmt(d.em_cache) + ' em cache';
+  if (e.camada === 'silver/gold') return (d.modelos||0) + ' modelos · ' + (d.snapshots||0) + ' snapshot · ' + ((d.testes||{}).total||0) + ' testes';
+  if (e.camada === 'serve') return fmt(d.linhas_detalhe) + ' linhas publicadas';
+  return '';
+}
+
+fetch('/api/pipeline', {credentials:'same-origin'}).then(r => r.json()).then(r => {
+  if (!r || !r.etapas) { $('erro').style.display='block'; $('erro').textContent='O pipeline ainda não rodou.'; return; }
+  const ok = r.status === 'sucesso';
+  $('k-status').innerHTML = '<span class="pill '+(ok?'ok':'err')+'" style="font-size:.95rem">'+(ok?'✔ sucesso':'✖ falhou')+'</span>';
+  $('k-carga').textContent = 'carga ' + r.carga_id + ' · fonte: ' + r.fonte;
+  $('k-dur').textContent = String(r.duracao_segundos).replace('.', ',') + ' s';
+  $('k-quando').textContent = new Date(r.fim).toLocaleString('pt-BR');
+  if (r.erro) { $('erro').style.display='block'; $('erro').textContent = r.erro; }
+
+  $('flow').innerHTML = r.etapas.map((e,i) => {
+    const [cls, nome] = CAMADA[e.camada] || ['t-raw', e.camada];
+    return (i ? '<div class="arrow">→</div>' : '') +
+      '<div class="step"><span class="tag '+cls+'">'+nome+'</span><h3>'+esc(cap((e.etapa.split(':')[1]||e.etapa).trim()))+'</h3>'+
+      '<p>'+DESC[e.camada]+'</p><div class="t">'+esc(detalheEtapa(e))+' · '+String(e.segundos).replace('.', ',')+'s '+
+      (e.status==='ok'?'✔':'✖')+'</div></div>';
+  }).join('') + '<div class="arrow">→</div><div class="step"><span class="tag t-serve">Dashboard</span><h3>Painel Fiscalização</h3><p>Mesmo front de antes: só a fonte dos dados mudou.</p></div>';
+
+  const cam = (r.camadas||[]).filter(c => !c.tabela.startsWith('_'));
+  $('p-tabelas').textContent = cam.length + ' tabelas';
+  $('t-camadas').innerHTML = cam.map(c => '<tr><td><span class="layer-dot" style="background:'+(COR[c.camada]||'#999')+'"></span>'+c.camada+
+    '</td><td><code>'+esc(c.tabela)+'</code></td><td class="num">'+fmt(c.linhas)+'</td></tr>').join('');
+
+  const testes = (r.dbt||[]).filter(t => t.tipo === 'test');
+  const n = s => testes.filter(t => t.status === s).length;
+  const fail = testes.filter(t => t.status==='fail'||t.status==='error').length;
+  $('k-testes').textContent = n('pass') + '/' + testes.length;
+  $('k-testes-det').textContent = n('warn') + ' alerta(s) · ' + fail + ' falha(s)';
+  $('p-testes').innerHTML = '<span class="pill '+(fail?'err':n('warn')?'warn':'ok')+'">'+(fail?'com falhas':n('warn')?'com alertas':'tudo passou')+'</span>';
+  const rot = s => s==='pass'?'<span class="pill ok">pass</span>':s==='warn'?'<span class="pill warn">warn</span>':'<span class="pill err">'+s+'</span>';
+  $('t-testes').innerHTML = testes.map(t => '<tr><td><code>'+esc(t.nome)+'</code></td><td>'+rot(t.status)+'</td></tr>').join('');
+
+  const q = r.quarentena || [];
+  $('k-quar').textContent = fmt(q.reduce((s,x)=>s+x.linhas,0));
+  $('t-quar').innerHTML = q.map(x => '<tr><td><code>'+esc(x.tabela)+'</code></td><td>'+esc(x.motivo)+'</td><td class="num">'+fmt(x.linhas)+'</td></tr>').join('');
+  $('t-quar-ex').innerHTML = (r.quarentena_exemplos||[]).map(x => '<tr><td><code>'+esc(x.tabela)+'</code> linha '+x.linha+
+    '</td><td>'+(x.valor_original==null?'<i style="color:var(--muted2)">vazio</i>':'<code>'+esc(x.valor_original)+'</code>')+'</td><td>'+esc(x.motivo)+'</td></tr>').join('');
+
+  const f = r.funil || []; const max = Math.max(1, ...f.map(x=>x.processos));
+  $('funil').innerHTML = f.map(x => '<div class="funil-row"><span>'+esc(x.etapa)+'</span><div class="bar" style="width:'+(100*x.processos/max)+'%"></div><span class="n">'+fmt(x.processos)+'</span></div>').join('');
+
+  // ---------- histórico
+  const NOME = {prazo_15_dias:'Prazo de 15 dias', aguardando_aj:'Consulta AJ', aguardando_smul:'Cálculo na SMUL',
+    multa_aplicada:'Multa aplicada', alegacoes_finais:'Alegações finais', recurso_prefeito:'Recurso ao prefeito',
+    multas_cobradas:'Em cobrança', multas_canceladas:'Cancelada', multa_paga:'Paga'};
+  const FINAL = new Set(['recurso_prefeito','multas_canceladas','multa_paga']);
+  const h = r.historico || {};
+  const cg = (h.cargas||[])[0] || {};
+  $('p-cargas').textContent = (cg.cargas||0) + ' cargas';
+  if (r.orquestrador) $('sub').textContent += ' · orquestrado por ' + (r.orquestrador === 'airflow' ? 'Airflow' : 'CLI');
+  $('t-tempo').innerHTML = (h.tempo_por_etapa||[]).map(t => {
+    const fin = FINAL.has(t.etapa);
+    const d = v => v == null ? '<span style="color:var(--muted2)">–</span>' : String(v).replace('.', ',') + ' d';
+    return '<tr><td>'+(NOME[t.etapa]||t.etapa)+(fin?' <span class="pill" style="background:#ede9fe;color:#6d28d9">final</span>':'')+'</td>'+
+      '<td class="num">'+(fin?'–':d(t.mediana_dias))+'</td><td class="num">'+(fin?'–':d(t.p90_dias))+'</td><td class="num">'+fmt(t.em_andamento)+'</td></tr>';
+  }).join('');
+
+  const SERIES = [['prazo_15_dias','#93c5fd'],['aguardando_smul','#3b82f6'],['multa_aplicada','#1d4ed8'],
+                  ['multas_cobradas','#ca8a04'],['multa_paga','#15803d'],['multas_canceladas','#b91c1c']];
+  const ev = h.evolucao || [];
+  const datas = [...new Set(ev.map(e => e.data))].sort();
+  if (datas.length > 1) {
+    const val = {}; ev.forEach(e => { (val[e.etapa] = val[e.etapa] || {})[e.data] = e.processos; });
+    const W = 560, H = 220, P = {l:34, r:18, t:10, b:24};
+    const max = Math.max(1, ...SERIES.flatMap(([k]) => datas.map(d => (val[k]||{})[d] || 0)));
+    const x = i => P.l + i * (W - P.l - P.r) / (datas.length - 1);
+    const y = v => H - P.b - v * (H - P.t - P.b) / max;
+    let svg = '';
+    for (let g = 0; g <= 4; g++) { const v = Math.round(max * g / 4); svg += '<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="rgba(37,99,235,.08)"/><text x="'+(P.l-6)+'" y="'+(y(v)+3)+'" font-size="9" fill="#8fa0bf" text-anchor="end">'+v+'</text>'; }
+    datas.forEach((d, i) => { if (i % Math.ceil(datas.length / 6) === 0 || i === datas.length - 1) svg += '<text x="'+x(i)+'" y="'+(H-6)+'" font-size="9" fill="#8fa0bf" text-anchor="middle">'+d.slice(5,7)+'/'+d.slice(2,4)+'</text>'; });
+    SERIES.forEach(([k, c]) => {
+      const pts = datas.map((d, i) => x(i).toFixed(1) + ',' + y((val[k]||{})[d] || 0).toFixed(1)).join(' ');
+      svg += '<polyline points="'+pts+'" fill="none" stroke="'+c+'" stroke-width="2" stroke-linejoin="round"/>';
+    });
+    $('evolucao').innerHTML = '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Processos por etapa ao longo do tempo">'+svg+'</svg>';
+    $('legenda').innerHTML = SERIES.map(([k, c]) => '<span><span class="layer-dot" style="background:'+c+'"></span>'+NOME[k]+'</span>').join('');
+  } else {
+    $('evolucao').innerHTML = '<div class="note">Ainda há só uma carga. Rode o backfill (python -m pipeline.backfill) ou a DAG no Airflow para montar o histórico.</div>';
+  }
+}).catch(e => { $('erro').style.display='block'; $('erro').textContent = 'Erro ao carregar: ' + e; });
+</script>
+</body>
+</html>

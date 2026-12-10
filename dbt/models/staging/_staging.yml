@@ -1,0 +1,54 @@
+version: 2
+
+models:
+  - name: stg_construtora
+    description: "Processos Construtora limpos: tipos corretos, status padronizado, CNPJ só dígitos, sem duplicatas exatas."
+    columns:
+      - name: sei
+        description: "Nº do processo SEI (6014.AAAA/NNNNNNN-D)"
+        tests: [not_null, unique]
+      - name: cnpj
+        tests:
+          - tamanho_exato:
+              arguments:
+                length: 14
+      - name: his1
+        tests: [not_null]
+      - name: data_notificacao
+        description: "Data em 3 formatos na origem; aqui sempre DATE"
+        tests:
+          - not_null:
+              config: {severity: warn}
+
+  - name: stg_airbnb
+    description: "Processos Airbnb: 1 linha por unidade denunciada"
+    columns:
+      - name: sei
+        tests: [not_null]
+
+  - name: stg_dacao
+    description: "Processos de dação em pagamento"
+
+  - name: stg_resumo_etapas
+    description: "As 8 abas do Resumo empilhadas (formato longo): 1 linha = processo x etapa"
+    columns:
+      - name: etapa
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['multas_totais', 'multas_cobradas', 'multas_canceladas', 'aguardando_smul',
+                         'prazo_15_dias', 'aguardando_aj', 'alegacoes_finais', 'recurso_prefeito']
+      - name: processo
+        tests: [not_null]
+      - name: valor_multa
+        tests:
+          - nao_negativo
+
+  - name: stg_rejeitados
+    description: "Quarentena: linhas que não entraram na silver e o motivo"
+    columns:
+      - name: motivo
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['linha de total', 'sem nº de processo', 'nº de processo inválido', 'linha duplicada (cópia exata)']
