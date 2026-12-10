@@ -43,9 +43,34 @@ DEMO_USUARIO = os.environ.get('DEMO_USUARIO', 'demo')
 DEMO_SENHA = os.environ.get('DEMO_SENHA', 'demo')
 INTERVALO_PIPELINE_MIN = int(os.environ.get('PIPELINE_INTERVALO_MIN', '0'))   # 0 = não reprocessa sozinho
 MAX_TENTATIVAS = 5
+_CHAVES_DE_EXEMPLO = {'troque-por-um-valor-aleatorio', 'changeme', 'secret', 'dev'}
+
+
+class ConfiguracaoInsegura(RuntimeError):
+    """Combinação de variáveis de ambiente que exporia dados ou sessões: o servidor não sobe."""
+
+
+def chave_da_sessao(demo: bool, fonte: str, secret_key: str | None) -> str:
+    """Valida a configuração e devolve a SECRET_KEY a usar.
+
+    - Acesso demo (demo/demo) nunca convive com dados reais (FONTE=sharepoint|local).
+    - Fora do demo, SECRET_KEY é obrigatória e não pode ser a de exemplo do .env.example.
+    - No demo sem SECRET_KEY, gera uma aleatória (as sessões caem a cada reinício; serve para rodar local).
+    """
+    if demo and fonte.lower() != 'demo':
+        raise ConfiguracaoInsegura(f'DEMO_MODE=1 com FONTE={fonte}: o login demo daria acesso a dados reais. '
+                                   'Use DEMO_MODE=0 (e usuários do users.json) ou FONTE=demo.')
+    if secret_key and secret_key not in _CHAVES_DE_EXEMPLO:
+        return secret_key
+    if not demo:
+        raise ConfiguracaoInsegura('SECRET_KEY ausente ou com o valor de exemplo. Gere uma com: '
+                                   'python -c "import secrets; print(secrets.token_hex(32))"')
+    print('[app] aviso: sem SECRET_KEY, usando uma chave aleatória (sessões caem a cada reinício)', file=sys.stderr)
+    return secrets.token_hex(32)
+
 
 app = Flask(__name__, template_folder='templates')
-app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+app.secret_key = chave_da_sessao(DEMO, os.environ.get('FONTE', 'demo'), os.environ.get('SECRET_KEY'))
 app.config.update(MAX_CONTENT_LENGTH=25 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_SAMESITE='Lax', TEMPLATES_AUTO_RELOAD=True)
 

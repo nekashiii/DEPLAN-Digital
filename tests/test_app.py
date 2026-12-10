@@ -55,3 +55,15 @@ def test_upload_recusa_arquivo_invalido(logado, arquivo, msg):
     dados = {} if arquivo is None else {'file': arquivo}
     r = logado.post('/prog/upload', data=dados, content_type='multipart/form-data')
     assert r.status_code == 400 and msg in r.get_json()['msg']
+
+
+def test_configuracao_insegura_nao_sobe(app_mod):
+    chave, Insegura = app_mod.chave_da_sessao, app_mod.ConfiguracaoInsegura
+    assert chave(False, 'sharepoint', 'a' * 64) == 'a' * 64            # produção bem configurada
+    assert len(chave(True, 'demo', None)) == 64                        # demo local: chave aleatória
+    with pytest.raises(Insegura, match='login demo'):
+        chave(True, 'sharepoint', 'a' * 64)                            # demo/demo + dados reais
+    with pytest.raises(Insegura, match='SECRET_KEY'):
+        chave(False, 'demo', None)
+    with pytest.raises(Insegura, match='SECRET_KEY'):
+        chave(False, 'local', 'troque-por-um-valor-aleatorio')         # valor do .env.example
