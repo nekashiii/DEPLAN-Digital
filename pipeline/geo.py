@@ -94,3 +94,56 @@ def norm_endereco(e: str | None) -> str:
     """Chave de endereço: sem acento, minúsculo, só letras/números (cache do geocodificador)."""
     t = unicodedata.normalize('NFKD', str(e or '')).encode('ascii', 'ignore').decode().lower()
     return re.sub(r'[^a-z0-9]+', ' ', t).strip()
+
+
+# ---------------------------------------------------------------- ruas reais (OpenStreetMap)
+# pipeline/ref/ruas_sp.csv: uma linha por rua residencial com nome único na cidade e um ponto SOBRE a rua
+# (vértice do meio do traçado). Gerado uma vez por `python -m pipeline.tools.baixar_ruas_osm`.
+# Só a geografia é real: nenhum número de imóvel, empresa ou processo vem daí.
+# Dados © colaboradores do OpenStreetMap, licença ODbL.
+import csv as _csv
+from functools import lru_cache as _lru_cache
+from pathlib import Path as _Path
+
+RUAS_CSV = _Path(__file__).resolve().parent / 'ref' / 'ruas_sp.csv'
+
+# peso de cada subprefeitura ao sortear endereços: HIS/HMP de mercado se concentra no centro expandido
+PESOS_SUB = {s: 1.0 for s in SUBPREFEITURAS}
+PESOS_SUB.update({'SE': 6, 'PINHEIROS': 5, 'VILA MARIANA': 5, 'MOOCA': 5, 'LAPA': 4, 'BUTANTA': 3,
+                  'SANTO AMARO': 3, 'IPIRANGA': 3, 'SANTANA-TUCURUVI': 3, 'PENHA': 2, 'VILA PRUDENTE': 2,
+                  'JABAQUARA': 2, 'CASA VERDE-CACHOEIRINHA': 2, 'PARELHEIROS': 0.2, 'PERUS': 0.3})
+
+_ABREV = [(r'^r ', 'rua '), (r'^av ', 'avenida '), (r'^al ', 'alameda '), (r'^tv ', 'travessa '),
+          (r'^trav ', 'travessa '), (r'^pca ', 'praca '), (r'^est ', 'estrada ')]
+
+
+def chave_rua(endereco: str | None) -> str:
+    """Nome da rua normalizado, sem número/complemento e com abreviações expandidas ('R.' -> 'rua')."""
+    t = norm_endereco(re.split(r',|\bn[º°o.]?\s*\d|\s\d', str(endereco or ''), maxsplit=1)[0])
+    for padrao, troca in _ABREV:
+        t = re.sub(padrao, troca, t)
+    return t
+
+
+@_lru_cache(maxsize=1)
+def ruas(caminho: str | None = None) -> dict[str, list[dict]]:
+    """{subprefeitura: [{'logradouro', 'lat', 'lon'}, ...]} ou {} se o CSV não existir."""
+    p = _Path(caminho) if caminho else RUAS_CSV
+    if not p.exists():
+        return {}
+    out: dict[str, list[dict]] = {}
+    with p.open(encoding='utf-8') as f:
+        for l in _csv.DictReader(f):
+            out.setdefault(l['subprefeitura'], []).append(
+                {'logradouro': l['logradouro'], 'lat': float(l['lat']), 'lon': float(l['lon'])})
+    return out
+
+
+@_lru_cache(maxsize=1)
+def _indice_ruas(caminho: str | None = None) -> dict[str, tuple[float, float]]:
+    return {chave_rua(r['logradouro']): (r['lat'], r['lon']) for lista in ruas(caminho).values() for r in lista}
+
+
+def ponto_da_rua(endereco: str, caminho: str | None = None) -> tuple[float, float] | None:
+    """Coordenada da rua do endereço, se ela estiver no CSV de ruas reais."""
+    return _indice_ruas(caminho).get(chave_rua(endereco))

@@ -142,6 +142,10 @@ Teste de severidade `error` falhou → `publicar` não roda e o painel continua 
   o mesmo sem Airflow (é o que o Render e o CI usam).
 - **Bronze só com texto**: nenhuma conversão na entrada; se a limpeza errar, dá para reprocessar sem perder o original.
 - **Contrato com o front**: o export gera o mesmo JSON que o painel já consumia, então o front não mudou.
+- **Geografia real, fatos fictícios**: os endereços da demo usam nomes de ruas residenciais reais do OpenStreetMap
+  (`pipeline/ref/ruas_sp.csv`, sem número de imóvel) e o ponto no mapa fica sobre a rua, então o Street View mostra
+  cidade de verdade. Empresas, processos e multas continuam inventados, para não ligar multa falsa a um prédio real.
+  Dados de ruas © colaboradores do OpenStreetMap (ODbL).
 - **Dados fictícios de propósito**: os dados reais são de órgão público e têm CPF, CNPJ e endereços (LGPD).
   O gerador separa o "mundo" (empresas e processos que evoluem no tempo, a partir de uma semente) da "sujeira"
   (erros de digitação, formatos misturados, duplicatas), então dá para testar o pipeline com a bagunça real sem expor ninguém.
