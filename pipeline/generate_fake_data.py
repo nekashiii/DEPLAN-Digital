@@ -286,11 +286,11 @@ def gerar(out: Path, seed: int = 42, data_referencia: dt.date | None = None) -> 
     for _ in range(max(1, len(linhas) // 40)):
         linhas.insert(r.randint(0, len(linhas)), list(r.choice(linhas)))
     for lixo in ['em cadastro', '', '#REF!', '6014.2025/12-3', 'ver com Ana', '6014 2025 0001234 5']:
-        l = list(r.choice(linhas))
-        l[2] = lixo
-        linhas.insert(r.randint(0, len(linhas)), l)
-    for l in linhas:
-        ws.append(l)
+        suja = list(r.choice(linhas))
+        suja[2] = lixo
+        linhas.insert(r.randint(0, len(linhas)), suja)
+    for linha in linhas:
+        ws.append(linha)
 
     ws = wb.create_sheet('Processos Airbnb')
     _cab(ws, ['N° SEI', 'Nome da Empresa ou Pessoa', 'CNPJ ou CPF', 'Endereço do Empreendimento',
@@ -368,11 +368,11 @@ def gerar(out: Path, seed: int = 42, data_referencia: dt.date | None = None) -> 
     i = 0
     for p, f, st in fluxo:
         if st['cancelada']:
-            l = base(p, f) + [f"{f['cancelada'].strftime('%d/%m/%Y')}-{f['motivo_canc']}"]
+            linha = base(p, f) + [f"{f['cancelada'].strftime('%d/%m/%Y')}-{f['motivo_canc']}"]
             if i % 4 == 0:                         # nº do processo digitado na coluna H, coluna A vazia
-                l[0] = None
-                l += [p['sei']]
-            ws.append(l)
+                linha[0] = None
+                linha += [p['sei']]
+            ws.append(linha)
             i += 1
 
     ws = wb.create_sheet('Aguardando cálculo Smul')

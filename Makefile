@@ -1,6 +1,6 @@
 PY ?= python
 
-.PHONY: setup lock dados pipeline historico dbt-docs testes app airflow-up airflow-down limpar
+.PHONY: setup lock dados pipeline historico dbt-docs testes lint app airflow-up airflow-down limpar
 
 setup:            ## instala as dependências (versões travadas)
 	$(PY) -m pip install -r requirements.txt
@@ -22,6 +22,10 @@ dbt-docs:         ## documentação + grafo de linhagem do dbt em http://localho
 
 testes:           ## testes unitários (pytest)
 	$(PY) -m pytest -q
+
+lint:             ## ruff (estilo/bugs comuns) + mypy (tipos), nas mesmas versões do CI
+	uvx ruff@0.17.7 check .
+	uvx mypy@2.4.1 --python-executable $(PY)
 
 app:              ## sobe o site em http://localhost:5000
 	$(PY) app/app.py

@@ -38,7 +38,8 @@ CONTRATOS: dict[str, dict] = {
         'colunas': {
             'sei': ['nsei', 'sei'], 'nome': ['nomedaempresa'], 'documento': ['cnpjoucpf'],
             'endereco': ['enderecodoempreend'], 'empreendimento': ['nomedoempreend'],
-            'contribuinte': ['nocontribuinte', 'ncontribuinte'], 'unidade': ['numerodaunidade'], 'his1': ['his1'], 'his2': ['his2'],
+            'contribuinte': ['nocontribuinte', 'ncontribuinte'], 'unidade': ['numerodaunidade'],
+            'his1': ['his1'], 'his2': ['his2'],
             'hmp': ['hmp'], 'data_notificacao': ['datadanotifica'], 'status': ['status'], 'obs': ['obs'],
         },
         'obrigatorias': ['sei'],
@@ -47,7 +48,8 @@ CONTRATOS: dict[str, dict] = {
         'arquivo': ARQ_HISHMP, 'aba': 'Processos Dação', 'modo': 'cabecalho',
         'colunas': {
             'sei_mae': ['nseimae'], 'sei_terrenista': ['nseiterrenista'], 'nome': ['nomedaempresa'],
-            'documento': ['cnpjoucpf'], 'endereco': ['enderecodoempreend'], 'contribuinte': ['nocontribuinte', 'ncontribuinte'],
+            'documento': ['cnpjoucpf'], 'endereco': ['enderecodoempreend'],
+            'contribuinte': ['nocontribuinte', 'ncontribuinte'],
             'empreendimento': ['nomedoempreend'], 'unidade': ['nomenumerodaunidade'], 'his1': ['his1'],
             'his2': ['his2'], 'hmp': ['hmp'], 'data_notificacao': ['datadanotifica'], 'obs': ['obs'],
         },

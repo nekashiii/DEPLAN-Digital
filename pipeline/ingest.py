@@ -19,6 +19,7 @@ from pathlib import Path
 import duckdb
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string
+from openpyxl.workbook.workbook import Workbook
 
 from .contracts import CONTRATOS
 
@@ -70,6 +71,8 @@ def _ler_aba(ws, contrato: dict):
         faltando = [c for c in contrato.get('obrigatorias', []) if c not in mapa]
         if faltando:
             raise SchemaDriftError(f'[{contrato["aba"]}] colunas obrigatórias não encontradas: {faltando}')
+        if idx_cab is None:
+            raise SchemaDriftError(f'[{contrato["aba"]}] cabeçalho não encontrado nas 5 primeiras linhas')
         inicio = idx_cab + 1
     else:
         mapa = {col: column_index_from_string(letra) - 1 for letra, col in cols.items()}
@@ -107,7 +110,7 @@ def ingerir(con: duckdb.DuckDBPyConnection, arquivos: dict[str, Path], carga_id:
             linhas INTEGER, colunas_encontradas VARCHAR[], colunas_ausentes VARCHAR[], ingerido_em TIMESTAMP,
             data_referencia DATE)""")
     por_nome = {p.name: p for p in arquivos.values()}
-    livros: dict[str, object] = {}
+    livros: dict[str, Workbook] = {}
     agora = dt.datetime.now().replace(microsecond=0)
     data_referencia = data_referencia or agora.date()
     relatorio = []

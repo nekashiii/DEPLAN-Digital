@@ -6,7 +6,7 @@ import pytest
 from openpyxl import Workbook
 
 from pipeline import geo
-from pipeline.contracts import ARQ_HISHMP, ARQ_RESUMO
+from pipeline.contracts import ARQ_HISHMP
 from pipeline.enrich_geo import geocodificar_simulado
 from pipeline.generate_fake_data import gerar
 from pipeline.ingest import SchemaDriftError, _texto, ingerir
@@ -95,6 +95,7 @@ def test_pipeline_ponta_a_ponta_publica_o_contrato_do_dashboard():
 def test_mundo_evolui_no_tempo(tmp_path):
     """A mesma semente em duas datas: o mundo é o mesmo, mas os processos andam de etapa."""
     import datetime as dt
+
     from openpyxl import load_workbook
     def multas(d):
         a = gerar(tmp_path / d, seed=3, data_referencia=dt.date.fromisoformat(d))
@@ -107,6 +108,7 @@ def test_mundo_evolui_no_tempo(tmp_path):
 
 def test_backfill_gera_datas_em_ordem():
     import datetime as dt
+
     from pipeline.backfill import datas
     d = datas(dt.date(2026, 1, 1), dt.date(2026, 2, 1), 14)
     assert d == sorted(d) and d[0] == dt.date(2026, 1, 1) and d[-1] == dt.date(2026, 2, 1)
@@ -115,7 +117,9 @@ def test_backfill_gera_datas_em_ordem():
 def test_carga_fora_de_ordem_e_barrada():
     """O snapshot só anda para frente: reprocessar o mesmo dia pode, voltar no tempo não."""
     import datetime as dt
+
     import duckdb
+
     from pipeline.steps import CargaForaDeOrdem, checar_ordem
     con = duckdb.connect()
     checar_ordem(con, '2026-01-10')                       # warehouse vazio: qualquer data serve
@@ -131,6 +135,7 @@ def test_carga_fora_de_ordem_e_barrada():
 def _overpass_falso():
     """Resposta no formato do Overpass, com ruas sorteadas dentro de algumas subprefeituras."""
     import random
+
     from pipeline import geo
     rng, els = random.Random(1), []
     for i, sub in enumerate(['SE', 'PINHEIROS', 'MOOCA', 'LAPA'] * 5):
@@ -150,10 +155,10 @@ def _overpass_falso():
 def test_selecao_de_ruas_osm_filtra_genericas_e_ambiguas():
     from pipeline.tools.baixar_ruas_osm import selecionar
     linhas = selecionar(_overpass_falso(), por_sub_n=3, seed=0)
-    nomes = {l['logradouro'] for l in linhas}
+    nomes = {rua['logradouro'] for rua in linhas}
     assert not {'Rua A', 'Viela Sete', 'Rua Sem Saída', 'Rua Duplicada', 'rua duplicada'} & nomes
     assert len(linhas) == 12                                   # 4 subprefeituras x 3
-    assert all(l['subprefeitura'] in {'SE', 'PINHEIROS', 'MOOCA', 'LAPA'} for l in linhas)
+    assert all(rua['subprefeitura'] in {'SE', 'PINHEIROS', 'MOOCA', 'LAPA'} for rua in linhas)
 
 
 def test_com_ruas_reais_o_endereco_cai_sobre_a_rua(tmp_path, monkeypatch):
@@ -163,7 +168,8 @@ def test_com_ruas_reais_o_endereco_cai_sobre_a_rua(tmp_path, monkeypatch):
     csv = tmp_path / 'ruas.csv'
     gravar(selecionar(_overpass_falso(), por_sub_n=5, seed=0), csv)
     monkeypatch.setattr(geo, 'RUAS_CSV', csv)
-    geo.ruas.cache_clear(); geo._indice_ruas.cache_clear()
+    geo.ruas.cache_clear()
+    geo._indice_ruas.cache_clear()
     try:
         reais = {r['logradouro'] for lista in geo.ruas().values() for r in lista}
         enderecos = [p['endereco'] for p in Mundo(seed=5).processos]
@@ -175,7 +181,8 @@ def test_com_ruas_reais_o_endereco_cai_sobre_a_rua(tmp_path, monkeypatch):
         ponto = enrich_geo.geocodificar_simulado(e)
         assert ponto is None or ponto == geo.ponto_da_rua(e)
     finally:
-        geo.ruas.cache_clear(); geo._indice_ruas.cache_clear()
+        geo.ruas.cache_clear()
+        geo._indice_ruas.cache_clear()
 
 
 def test_dbt_recusa_python_sem_suporte_com_mensagem_clara():

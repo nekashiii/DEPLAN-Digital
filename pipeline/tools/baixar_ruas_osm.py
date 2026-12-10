@@ -118,7 +118,7 @@ def main(argv=None) -> int:
     if not linhas:
         raise SystemExit('Nenhuma rua selecionada: confira a resposta do Overpass.')
     gravar(linhas)
-    subs = {l['subprefeitura'] for l in linhas}
+    subs = {rua['subprefeitura'] for rua in linhas}
     print(f'[osm] {len(linhas)} ruas em {len(subs)} subprefeituras -> {geo.RUAS_CSV}')
     print('[osm] agora apague data/warehouse e rode o backfill para regenerar o histórico com as ruas novas.')
     return 0

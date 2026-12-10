@@ -9,6 +9,7 @@ quem calcula os números é o pipeline (pipeline/run.py), não o servidor.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -21,8 +22,7 @@ import uuid
 from functools import wraps
 from pathlib import Path
 
-from flask import (Flask, Response, jsonify, redirect, render_template, request, send_file, session,
-                   url_for)
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -62,10 +62,8 @@ def load_users() -> dict:
 
 
 def save_users(users: dict) -> None:
-    try:
+    with contextlib.suppress(OSError):   # disco somente-leitura (ex.: Render free): segue sem persistir tentativas
         USERS_FILE.write_text(json.dumps(users, indent=2, ensure_ascii=False), encoding='utf-8')
-    except OSError:
-        pass   # disco somente-leitura (ex.: Render free): segue sem persistir tentativas
 
 
 def autenticar(usuario: str, senha: str) -> tuple[dict | None, str | None]:
@@ -112,7 +110,7 @@ def api_login_required(f):
 
 
 # ------------------------------------------------------------------ eventos (SSE)
-_clientes: list[tuple[str, queue.Queue]] = []
+_clientes: list[tuple[str | None, queue.Queue]] = []   # (sid da sessão, fila)
 _clientes_lock = threading.Lock()
 
 
@@ -242,7 +240,7 @@ def prog_upload():
     f = request.files.get('file')
     if f is None:
         return jsonify({'ok': False, 'msg': 'Nenhum arquivo enviado.'}), 400
-    if not f.filename.lower().endswith('.xlsx'):
+    if not (f.filename or '').lower().endswith('.xlsx'):
         return jsonify({'ok': False, 'msg': 'Arquivo deve ser .xlsx.'}), 400
     cabeca = f.stream.read(2)
     f.stream.seek(0)

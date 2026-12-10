@@ -26,6 +26,7 @@ import duckdb
 
 from . import geo
 
+
 def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
     """Sem rede e determinístico. Rua presente em pipeline/ref/ruas_sp.csv -> ponto sobre a rua real;
     senão, ponto sorteado dentro de uma subprefeitura. ~4% e endereços S/N "não são localizados"."""
@@ -46,8 +47,8 @@ def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
 def geocodificar_nominatim(endereco: str) -> tuple[float, float] | None:     # pragma: no cover (rede)
     import requests
     time.sleep(1.1)
-    r = requests.get('https://nominatim.openstreetmap.org/search',
-                     params={'q': f'{endereco}, São Paulo, SP, Brasil', 'format': 'json', 'limit': 1},
+    params: dict[str, str | int] = {'q': f'{endereco}, São Paulo, SP, Brasil', 'format': 'json', 'limit': 1}
+    r = requests.get('https://nominatim.openstreetmap.org/search', params=params,
                      headers={'User-Agent': 'sehab-pipeline-portfolio/1.0'}, timeout=30)
     r.raise_for_status()
     j = r.json()
@@ -81,7 +82,7 @@ def enriquecer(con: duckdb.DuckDBPyConnection, provedor: str | None = None) -> d
             novos.append((k, e.replace('\xa0', ' ').strip()))
 
     agora = dt.datetime.now().replace(microsecond=0)
-    linhas = []
+    linhas: list[tuple] = []
     for k, e in novos:
         try:
             p = fn(e)
@@ -100,6 +101,6 @@ def enriquecer(con: duckdb.DuckDBPyConnection, provedor: str | None = None) -> d
     con.executemany('INSERT INTO geo.enderecos_vistos VALUES (?, ?)',
                     [(e, geo.norm_endereco(e)) for e in enderecos])
 
-    total = con.execute('SELECT count(*) FROM geo.cache').fetchone()[0]
+    total = con.execute('SELECT count(*) FROM geo.cache').fetchone()[0]  # type: ignore[index]  # count(*) sempre devolve 1 linha
     return {'enderecos_distintos': len({geo.norm_endereco(e) for e in enderecos} - {''}),
             'novos_geocodificados': len(linhas), 'em_cache': total, 'provedor': provedor}
