@@ -14,7 +14,10 @@ DAGS = Path(__file__).resolve().parents[1] / 'airflow' / 'dags'
 
 @pytest.fixture(scope='module')
 def dagbag():
-    from airflow.dag_processing.dagbag import DagBag
+    try:  # Airflow 3.2+ moveu o DagBag; o 3.1 (o da imagem) ainda o tem em airflow.models
+        from airflow.dag_processing.dagbag import DagBag
+    except ModuleNotFoundError:
+        from airflow.models.dagbag import DagBag
     return DagBag(dag_folder=str(DAGS))
 
 
