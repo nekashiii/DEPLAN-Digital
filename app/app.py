@@ -327,7 +327,28 @@ def prog_events():
 
 @app.route('/healthz')
 def healthz():
-    return jsonify({'ok': True, 'gold': (GOLD / 'dados.json').exists()})
+    """Para monitor de uptime. Com GOLD_MAX_HORAS > 0, responde 503 se o painel não é atualizado há mais que isso
+    (pipeline parado ou falhando): o site continua no ar, mas mostrando dados velhos.
+
+    A idade vem do dados.json, que só é gravado quando a publicação dá certo; uma carga que falha não o toca
+    (e aparece em `ultima_execucao`)."""
+    dados = GOLD / 'dados.json'
+    info: dict = {'ok': True, 'gold': dados.exists()}
+    if dados.exists():
+        idade = (time.time() - dados.stat().st_mtime) / 3600
+        info['horas_desde_a_publicacao'] = round(idade, 1)
+    run = GOLD / 'pipeline_run.json'
+    if run.exists():
+        try:
+            r = json.loads(run.read_text(encoding='utf-8'))
+            info['ultima_execucao'] = {k: r.get(k) for k in ('status', 'fim', 'data_referencia')}
+        except (ValueError, OSError):
+            info['ultima_execucao'] = {'status': 'ilegível'}
+    limite = float(os.environ.get('GOLD_MAX_HORAS', '0'))
+    if limite > 0 and info.get('horas_desde_a_publicacao', float('inf')) > limite:
+        info.update(ok=False, motivo=f'painel sem atualização há mais de {limite:g} h')
+        return jsonify(info), 503
+    return jsonify(info)
 
 
 # ------------------------------------------------------------------ inicialização

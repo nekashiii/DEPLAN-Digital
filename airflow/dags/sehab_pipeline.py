@@ -36,9 +36,11 @@ log = logging.getLogger(__name__)
 
 
 def _alerta_falha(context):
-    """Ponto único de alerta. Aqui só registra; em produção mandaria para Slack/Teams/e-mail."""
+    """Mesmo alerta do CLI (pipeline/alerta.py): log + webhook se ALERTA_WEBHOOK_URL estiver definido."""
+    from pipeline.alerta import alertar
     ti = context['task_instance']
-    log.error('[ALERTA] %s.%s falhou na carga %s', ti.dag_id, ti.task_id, context.get('ds'))
+    alertar(f'{ti.dag_id}.{ti.task_id} falhou na carga {context.get("ds")} (tentativa {ti.try_number})',
+            str(context.get('exception') or '')[:1500])
 
 
 @dag(
