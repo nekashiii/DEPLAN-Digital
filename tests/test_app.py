@@ -67,3 +67,25 @@ def test_configuracao_insegura_nao_sobe(app_mod):
         chave(False, 'demo', None)
     with pytest.raises(Insegura, match='SECRET_KEY'):
         chave(False, 'local', 'troque-por-um-valor-aleatorio')         # valor do .env.example
+
+
+def test_healthz_avisa_painel_parado(cliente, app_mod, monkeypatch, tmp_path):
+    import json
+    import os
+    import time
+    (tmp_path / 'dados.json').write_text('{}')
+    (tmp_path / 'pipeline_run.json').write_text(json.dumps({'status': 'falha', 'fim': 'x', 'data_referencia': 'y'}))
+    tres_dias = time.time() - 72 * 3600
+    os.utime(tmp_path / 'dados.json', (tres_dias, tres_dias))
+    monkeypatch.setattr(app_mod, 'GOLD', tmp_path)
+
+    monkeypatch.setenv('GOLD_MAX_HORAS', '0')         # desligado: só informa
+    r = cliente.get('/healthz')
+    assert r.status_code == 200 and r.get_json()['ultima_execucao']['status'] == 'falha'
+
+    monkeypatch.setenv('GOLD_MAX_HORAS', '48')        # ligado: 72 h > 48 h -> 503 para o monitor de uptime
+    r = cliente.get('/healthz')
+    assert r.status_code == 503 and r.get_json()['ok'] is False and '48' in r.get_json()['motivo']
+
+    monkeypatch.setenv('GOLD_MAX_HORAS', '100')
+    assert cliente.get('/healthz').status_code == 200

@@ -21,6 +21,7 @@ import time
 import uuid
 
 from . import steps
+from .alerta import alertar
 
 # No Windows, com a saída redirecionada (ex.: subprocess do app), o stdout usa cp1252 e
 # os símbolos ▶ ✔ ✖ do log quebram com UnicodeEncodeError, derrubando o pipeline.
@@ -81,6 +82,10 @@ def executar(data_referencia: dt.date | None = None, fonte: str | None = None, p
     if publicar or status != 'sucesso':
         rel = steps.relatorio(carga_id, data_referencia, fonte, etapas, dbt_res, inicio, status, erro)
     log(f'pipeline {status} — data de referência {data_referencia} — carga {carga_id}')
+    if status != 'sucesso':
+        etapa_falha = next((e['etapa'] for e in etapas if e['status'] == 'erro'), '?')
+        alertar(f'pipeline falhou na etapa "{etapa_falha}" (carga {carga_id}, referência {data_referencia})',
+                'O dashboard continua mostrando a última versão boa. Erro: ' + str(erro)[:1500])
     return rel
 
 
