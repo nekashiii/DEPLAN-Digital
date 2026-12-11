@@ -38,13 +38,19 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Testes unitários
-        run: pytest -q -m "not slow"
+        run: pytest -q -m "not slow and not e2e"
 
       - name: Histórico (backfill em ordem) + pipeline completo com testes e publicação
         run: python -m pipeline.backfill --inicio 2026-01-05 --dias 28
 
       - name: Teste ponta a ponta (contrato do dashboard)
         run: pytest -q -m slow
+
+      - name: Teste do front no navegador (Playwright)
+        run: |
+          pip install playwright==1.66.0 pytest-playwright==0.10.0
+          python -m playwright install --with-deps chromium
+          pytest -q -m e2e --browser chromium
 
       - name: Documentação e linhagem do dbt
         working-directory: dbt
