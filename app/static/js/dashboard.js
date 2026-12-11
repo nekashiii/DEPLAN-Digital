@@ -722,10 +722,10 @@ function gerarPdfDashboard() {
   async function carregar(cat, sub){
     const k = cat + '|' + sub;
     if (!vistos[k]) {
-      const q = '?cat=' + encodeURIComponent(cat) + '&sub=' + encodeURIComponent(sub);
-      const pega = u => fetch(u + q).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
-      const [a, b] = await Promise.all([pega('/dados/detalhes'), pega('/dados/pontos')]);
-      vistos[k] = [a, b];
+      const r = await fetch('/dados/mapa?cat=' + encodeURIComponent(cat) + '&sub=' + encodeURIComponent(sub));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const m = await r.json();
+      vistos[k] = [m.linhas || [], m.pontos || []];
     }
     det = {[cat]: vistos[k][0]}; pts = {[cat]: vistos[k][1]};
   }

@@ -91,41 +91,55 @@ def test_healthz_avisa_painel_parado(cliente, app_mod, monkeypatch, tmp_path):
     assert cliente.get('/healthz').status_code == 200
 
 
-def test_detalhes_por_fatia_com_gzip_e_304(logado, app_mod, monkeypatch, tmp_path):
+def test_detalhes_e_mapa_servem_fatias_prontas(logado, app_mod, monkeypatch, tmp_path):
+    """O pipeline grava as fatias comprimidas; o site só envia (gzip pronto, 304 quando nada mudou)."""
     import gzip
     import json
-    detalhes = {'multas': [{'Nº Processo': '1', 'Subprefeitura': 'Sé'}, {'Nº Processo': '2', 'Subprefeitura': 'Lapa'},
-                           {'Nº Processo': '3', 'Subprefeitura': 'Sé'}],
-                'notificados': [{'Nº SEI': 'x', 'Subprefeitura': 'Sé'}]}
-    pontos = {'multas': [[-23.5, -46.6], None, [-23.6, -46.7]], 'notificados': [None]}
-    (tmp_path / 'detalhes.json').write_text(json.dumps(detalhes), encoding='utf-8')
-    (tmp_path / 'pontos.json').write_text(json.dumps(pontos), encoding='utf-8')
-    monkeypatch.setattr(app_mod, 'GOLD', tmp_path)
+    import time
 
-    # só a categoria pedida, e comprimida quando o navegador aceita gzip
+    from pipeline.export import _gravar_fatias, slug_sub
+    detalhes = {'multas': [{'Nº Processo': '1', 'Subprefeitura': 'Sé'}, {'Nº Processo': '2', 'Subprefeitura': 'Lapa'},
+                           {'Nº Processo': '3', 'Subprefeitura': 'Sé'}, {'Nº Processo': '4', 'Subprefeitura': None}],
+                'notificados': [{'Nº SEI': 'x', 'Subprefeitura': 'Sé'}]}
+    pontos = {'multas': [[-23.5, -46.6], None, [-23.6, -46.7], None], 'notificados': [None]}
+    _gravar_fatias(tmp_path, detalhes, pontos)
+    monkeypatch.setattr(app_mod, 'GOLD', tmp_path)
+    assert app_mod._slug_sub('São Miguel') == slug_sub('São Miguel')     # site e pipeline nomeiam igual
+
+    # categoria inteira, comprimida pelo pipeline
     r = logado.get('/dados/detalhes?cat=multas', headers={'Accept-Encoding': 'gzip'})
     assert r.headers['Content-Encoding'] == 'gzip'
-    assert [x['Nº Processo'] for x in json.loads(gzip.decompress(r.data))] == ['1', '2', '3']
-
+    assert [x['Nº Processo'] for x in json.loads(gzip.decompress(r.data))] == ['1', '2', '3', '4']
     # a mesma versão de novo -> 304 sem corpo
-    r2 = logado.get('/dados/detalhes?cat=multas', headers={'If-None-Match': r.headers['ETag']})
+    cond = {'Accept-Encoding': 'gzip', 'If-None-Match': r.headers['ETag']}
+    r2 = logado.get('/dados/detalhes?cat=multas', headers=cond)
     assert r2.status_code == 304 and not r2.data
+    # cliente sem gzip recebe JSON normal
+    assert len(logado.get('/dados/detalhes?cat=multas').get_json()) == 4
 
-    # subprefeitura: pontos continuam alinhados com as linhas
-    linhas = logado.get('/dados/detalhes?cat=multas&sub=Sé').get_json()
-    pts = logado.get('/dados/pontos?cat=multas&sub=Sé').get_json()
-    assert [x['Nº Processo'] for x in linhas] == ['1', '3'] and pts == [[-23.5, -46.6], [-23.6, -46.7]]
+    # painel do mapa: linhas e pontos da subprefeitura, alinhados
+    m = logado.get('/dados/mapa?cat=multas&sub=Sé').get_json()
+    assert [x['Nº Processo'] for x in m['linhas']] == ['1', '3'] and m['pontos'] == [[-23.5, -46.6], [-23.6, -46.7]]
 
-    # categoria que não existe -> lista vazia; sem parâmetro -> tudo (compatibilidade)
+    # pedidos estranhos não quebram nem escapam do diretório
     assert logado.get('/dados/detalhes?cat=nada').get_json() == []
-    assert set(logado.get('/dados/detalhes').get_json()) == {'multas', 'notificados'}
+    assert logado.get('/dados/detalhes?cat=../dados').get_json() == []
+    assert logado.get('/dados/mapa?cat=multas&sub=Atlântida').get_json() == {'linhas': [], 'pontos': []}
 
-    # publicação nova (arquivo regravado) -> ETag muda e o conteúdo novo aparece
-    import os
-    import time
-    detalhes['multas'] = detalhes['multas'][:1]
-    (tmp_path / 'detalhes.json').write_text(json.dumps(detalhes), encoding='utf-8')
-    futuro = time.time() + 5
-    os.utime(tmp_path / 'detalhes.json', (futuro, futuro))
+    # publicação nova (outro diretório + ponteiro ATUAL) -> ETag muda e o conteúdo novo aparece
+    time.sleep(0.01)
+    _gravar_fatias(tmp_path, {'multas': detalhes['multas'][:1]}, {'multas': pontos['multas'][:1]})
     r3 = logado.get('/dados/detalhes?cat=multas', headers={'If-None-Match': r.headers['ETag']})
     assert r3.status_code == 200 and len(r3.get_json()) == 1
+
+
+def test_json_pequeno_vai_com_gzip_e_304(logado, app_mod, monkeypatch, tmp_path):
+    import gzip
+    import json
+    (tmp_path / 'dados.json').write_text(json.dumps({'notificados': 7}), encoding='utf-8')
+    monkeypatch.setattr(app_mod, 'GOLD', tmp_path)
+    r = logado.get('/dados/carregar', headers={'Accept-Encoding': 'gzip'})
+    assert json.loads(gzip.decompress(r.data)) == {'notificados': 7}
+    cond = {'Accept-Encoding': 'gzip', 'If-None-Match': r.headers['ETag']}
+    assert logado.get('/dados/carregar', headers=cond).status_code == 304
+    assert logado.get('/dados/carregar').get_json() == {'notificados': 7}

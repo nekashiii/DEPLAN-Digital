@@ -4,13 +4,20 @@ SERVE: publica a camada gold no formato que o dashboard já consome.
   data/gold/dados.json     -> KPIs + bloco "mapa" (GET /dados/carregar)
   data/gold/detalhes.json  -> linhas de cada card, para o clique -> tabela -> Excel (GET /dados/detalhes)
   data/gold/pontos.json    -> [lat, lon] de cada linha do detalhes, mesma ordem (GET /dados/pontos)
+  data/gold/fatias/        -> as mesmas linhas já fatiadas e comprimidas (gzip), para o site só enviar arquivos:
+      ATUAL                             nome da versão publicada (troca atômica)
+      v<instante>/detalhes/<cat>.json.gz        uma categoria inteira (tabela)            GET /dados/detalhes?cat=
+      v<instante>/mapa/<cat>/<slug>.json.gz     {linhas, pontos} de uma subprefeitura     GET /dados/mapa?cat=&sub=
 
 O formato é o mesmo da versão antiga (Power Automate), então o front não precisou mudar.
 """
 from __future__ import annotations
 
 import datetime as dt
+import gzip
+import hashlib
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -111,6 +118,51 @@ def _linhas(con, sql: str):
     return linhas, pontos
 
 
+def slug_sub(sub: str) -> str:
+    """Nome de arquivo estável para uma subprefeitura (o site usa a mesma regra em app.py)."""
+    return hashlib.sha1(sub.encode('utf-8')).hexdigest()[:12]
+
+
+def _gz(obj) -> bytes:
+    # mtime=0: o mesmo conteúdo gera os mesmos bytes (publicação determinística)
+    return gzip.compress(json.dumps(obj, ensure_ascii=False, separators=(',', ':')).encode('utf-8'), 6, mtime=0)
+
+
+def _gravar_fatias(gold_dir: Path, detalhes: dict, pontos: dict) -> int:
+    """Fatias pré-comprimidas: o servidor web não faz parse nem compressão de nada grande (no Render o
+    plano grátis tem 0,1 CPU; fazer isso por requisição travava o site).
+
+    Cada publicação vai para um diretório novo (fatias/v<instante>/) e só então o ponteiro fatias/ATUAL é trocado
+    (troca atômica de um arquivo minúsculo). Nada é movido enquanto o site lê, nem no Windows, e nunca há um
+    momento sem dados. Versões antigas são apagadas depois, deixando a anterior para requisições em andamento."""
+    base = gold_dir / 'fatias'
+    versao = 'v' + dt.datetime.now().strftime('%Y%m%d%H%M%S%f')
+    destino = base / versao
+    n = 0
+    for cat, linhas in detalhes.items():
+        (destino / 'detalhes').mkdir(parents=True, exist_ok=True)
+        (destino / 'detalhes' / f'{cat}.json.gz').write_bytes(_gz(linhas))
+        por_sub: dict[str, dict[str, list]] = {}
+        for r, pt in zip(linhas, pontos[cat], strict=True):
+            sub = r.get('Subprefeitura')
+            if sub:
+                g = por_sub.setdefault(sub, {'linhas': [], 'pontos': []})
+                g['linhas'].append(r)
+                g['pontos'].append(pt)
+        (destino / 'mapa' / cat).mkdir(parents=True, exist_ok=True)
+        for sub, g in por_sub.items():
+            (destino / 'mapa' / cat / f'{slug_sub(sub)}.json.gz').write_bytes(_gz(g))
+        n += 1 + len(por_sub)
+    destino.mkdir(parents=True, exist_ok=True)
+    tmp = base / '.ATUAL.tmp'
+    tmp.write_text(versao, encoding='utf-8')
+    tmp.replace(base / 'ATUAL')
+    antigas = sorted(d for d in base.iterdir() if d.is_dir() and d.name.startswith('v') and d.name != versao)
+    for d in antigas[:-1]:                               # mantém a anterior; apaga o resto (se der)
+        shutil.rmtree(d, ignore_errors=True)
+    return n
+
+
 def exportar(con: duckdb.DuckDBPyConnection, gold_dir: Path, extras: dict | None = None) -> dict:
     gold_dir.mkdir(parents=True, exist_ok=True)
     agora = dt.datetime.now().strftime('%d/%m/%Y %H:%M')
@@ -147,5 +199,6 @@ def exportar(con: duckdb.DuckDBPyConnection, gold_dir: Path, extras: dict | None
         tmp = gold_dir / f'.{nome}.tmp'
         tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding='utf-8')
         tmp.replace(gold_dir / nome)                      # troca atômica: o site nunca lê arquivo pela metade
+    fatias = _gravar_fatias(gold_dir, detalhes, pontos)
     return {'kpis': len(dados) - 1, 'categorias_detalhe': len(detalhes),
-            'linhas_detalhe': sum(len(v) for v in detalhes.values())}
+            'linhas_detalhe': sum(len(v) for v in detalhes.values()), 'fatias': fatias}
