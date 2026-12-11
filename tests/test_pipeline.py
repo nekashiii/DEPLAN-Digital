@@ -241,3 +241,22 @@ def test_pipeline_e_deterministico():
     primeiro = publicado()
     assert main(['--pular-extract']) == 0
     assert publicado() == primeiro
+
+
+def test_carga_em_lote_preserva_o_texto_cru():
+    import datetime as dt
+
+    from pipeline.carga import inserir_em_lote
+    con = duckdb.connect()
+    con.execute('CREATE SCHEMA bronze; CREATE TABLE bronze.t (a VARCHAR, n INTEGER, x DOUBLE, d DATE, ts TIMESTAMP)')
+    linhas = [['', 1, 1.5, dt.date(2026, 1, 2), dt.datetime(2026, 1, 2, 3, 4, 5)],
+              [None, None, None, None, None],
+              ['"aspas", vírgula\ne quebra', 2, 0.1, None, None],
+              ['\xa0R$ 1.234,56', 3, -2.25, None, None],
+              ['NULL', 4, None, None, None]]                     # a palavra NULL é texto, não nulo
+    assert inserir_em_lote(con, 'bronze.t', linhas) == 5
+    assert [list(r) for r in con.execute('SELECT * FROM bronze.t ORDER BY n NULLS FIRST').fetchall()] == \
+        [linhas[1], linhas[0], linhas[2], linhas[3], linhas[4]]
+    assert inserir_em_lote(con, 'bronze.t', []) == 0
+    with pytest.raises(ValueError, match='colunas'):
+        inserir_em_lote(con, 'bronze.t', [['só uma']])

@@ -25,6 +25,7 @@ import time
 import duckdb
 
 from . import geo
+from .carga import inserir_em_lote
 
 
 def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
@@ -93,13 +94,11 @@ def enriquecer(con: duckdb.DuckDBPyConnection, provedor: str | None = None) -> d
             linhas.append((k, e, p[0], p[1], sub, 'ok' if sub else 'fora_do_municipio', provedor, agora))
         else:
             linhas.append((k, e, None, None, None, 'nao_encontrado', provedor, agora))
-    if linhas:
-        con.executemany('INSERT INTO geo.cache VALUES (?, ?, ?, ?, ?, ?, ?, ?)', linhas)
+    inserir_em_lote(con, 'geo.cache', linhas)
 
     # ponte endereço cru (como está na planilha) -> chave do cache; o dbt junta por aqui
     con.execute('CREATE OR REPLACE TABLE geo.enderecos_vistos (endereco VARCHAR PRIMARY KEY, chave VARCHAR)')
-    con.executemany('INSERT INTO geo.enderecos_vistos VALUES (?, ?)',
-                    [(e, geo.norm_endereco(e)) for e in enderecos])
+    inserir_em_lote(con, 'geo.enderecos_vistos', [(e, geo.norm_endereco(e)) for e in enderecos])
 
     total = con.execute('SELECT count(*) FROM geo.cache').fetchone()[0]  # type: ignore[index]  # count(*) sempre devolve 1 linha
     return {'enderecos_distintos': len({geo.norm_endereco(e) for e in enderecos} - {''}),
