@@ -157,6 +157,10 @@ em que o DuckDB terminou cada thread. Sem isso, um diff entre duas cargas mostra
   ficam em memória e o pipeline, quando roda pelo site, é um subprocesso com lock. Isso exige gunicorn com 1 worker
   (com threads), o que basta para o volume de um painel interno. Para escalar: Redis pub/sub no lugar da fila em
   memória e o pipeline só pelo Airflow (já é assim no `docker compose`).
+- **Front sem build**: HTML + CSS + JS puros servidos pelo Flask (Leaflet, Chart.js e D3 via CDN). Cada painel tem
+  um `.css` e um `.js` em `app/static/`; o JS do PROG ainda é um arquivo único (~4 mil linhas) com estado global.
+  O próximo passo seria ES modules com dependências explícitas, mas sem testes de front isso é refactor arriscado
+  para pouco ganho num painel interno.
 - **Seguro por padrão**: o servidor não sobe com `DEMO_MODE=1` e dados reais (`FONTE` ≠ `demo`), nem fora do demo
   sem `SECRET_KEY` (ou com o valor de exemplo).
 - **Dados fictícios de propósito**: os dados reais são de órgão público e têm CPF, CNPJ e endereços (LGPD).
@@ -218,6 +222,7 @@ airflow/    dags/sehab_pipeline.py · Dockerfile (Airflow + Cosmos + dbt em venv
 pipeline/   steps (as etapas) · run (CLI) · backfill · extract · ingest (bronze) · contracts · enrich_geo · export · gerador fake · ref (ruas OSM) · tools (baixar ruas)
 dbt/        staging (silver) · intermediate · snapshots · marts (gold) · macros de limpeza · testes · seed das subprefeituras
 app/        Flask: login, seleção, Dashboard Fiscalização, Dashboard PROG, Pipeline de dados
+            templates/ (HTML) · static/css e static/js (estilo e comportamento de cada painel)
 tests/      pytest: unidade, bordas (endereço, cabeçalho), site (rotas, upload, config), ponta a ponta, determinismo e DAG
 docker-compose.yml   Postgres + Airflow (api-server, scheduler, dag-processor) + site
 ```
