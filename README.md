@@ -1,12 +1,15 @@
 # SEHAB Platform · Fiscalização HIS/HMP
 
+[![CI](https://github.com/nekashiii/DEPLAN-Digital/actions/workflows/pipeline.yml/badge.svg)](https://github.com/nekashiii/DEPLAN-Digital/actions/workflows/pipeline.yml)
+
 Painel de fiscalização de Habitação de Interesse Social (HIS) e Habitação de Mercado Popular (HMP),
 com um **pipeline de dados em camadas** (bronze → silver → gold) que transforma duas planilhas operacionais
 bagunçadas em indicadores confiáveis, testados e rastreáveis.
 
 > ⚠️ **Todos os dados deste repositório são fictícios.** As planilhas são geradas por
 > `pipeline/generate_fake_data.py` com a mesma *estrutura* e a mesma *sujeira* das planilhas reais,
-> mas nenhuma empresa, CNPJ, pessoa, endereço ou processo é real.
+> mas nenhuma empresa, CNPJ, pessoa ou processo é real. Só os nomes de rua são reais (OpenStreetMap), sempre
+> sem número de imóvel, para o mapa e o Street View mostrarem cidade de verdade.
 
 **Demo:** acesse com `demo` / `demo` → Dashboard Fiscalização · Dashboard PROG · Pipeline de dados
 
@@ -15,7 +18,7 @@ bagunçadas em indicadores confiáveis, testados e rastreáveis.
 | ![dashboard](docs/img/tela_dashboard.png) | ![pipeline](docs/img/tela_pipeline.png) | ![dag](docs/img/airflow_dag_overview.png) |
 
 **Em uma frase:** duas planilhas preenchidas à mão viram um warehouse em camadas (DuckDB + dbt), com contratos de
-schema, quarentena, 32 testes de qualidade, histórico SCD tipo 2 e publicação só depois da auditoria, orquestrado
+schema, quarentena, 33 testes de qualidade, histórico SCD tipo 2 e publicação só depois da auditoria, orquestrado
 pelo Airflow em Docker.
 
 ---
@@ -62,7 +65,7 @@ flowchart LR
         E[extrair] --> BR[bronze<br/>contrato de schema<br/>+ log de cargas]
         BR --> GE[geocodificar<br/>cache incremental]
         GE --> DBT[[dbt via Cosmos<br/>1 task por modelo]]
-        DBT --> Q{qualidade<br/>32 testes}
+        DBT --> Q{qualidade<br/>33 testes}
         Q -->|passou| PU[publicar]
         Q -.->|falhou: painel fica<br/>na última versão boa| X((x))
         PU --> R[relatorio]
@@ -125,10 +128,19 @@ reprocessar é determinístico. O teste `assert_snapshot_sem_sobreposicao` garan
 versões válidas ao mesmo tempo.
 
 ### Qualidade de dados
-32 testes dbt a cada execução: chaves únicas e não nulas, integridade referencial, valores aceitos,
+33 testes dbt a cada execução: chaves únicas e não nulas, integridade referencial, valores aceitos,
 CNPJ com 14 dígitos, multa não negativa, **reconciliação** (KPI = soma do fato), alarme se mais de 5%
 das linhas caírem na quarentena, cobertura mínima de geocodificação e integridade do histórico.
 Teste de severidade `error` falhou → `publicar` não roda e o painel continua na última versão boa.
+
+### Alertas e frescor
+Pipeline verde não garante painel em dia. Três sinais cobrem os modos de falha:
+
+| o que deu errado | quem percebe | como |
+|---|---|---|
+| uma etapa falhou | `pipeline/alerta.py` (no `pipeline.run` e no callback de falha do DAG) | POST `{"text": ...}` em `ALERTA_WEBHOOK_URL` (Slack, Teams e Google Chat aceitam esse formato); sem a variável, só vai para o log |
+| o pipeline parou de rodar | monitor de uptime batendo em `/healthz` | com `GOLD_MAX_HORAS` > 0, responde **503** se o `dados.json` publicado é mais velho que isso; mostra também o status da última execução |
+| a planilha parou de ser atualizada | teste dbt `assert_fonte_atualizada_nos_ultimos_14_dias` (`warn`) | mesmo sha256 há mais de 14 dias de cargas: os números estão congelados na origem |
 
 **Determinístico**: rodar o mesmo dia duas vezes publica exatamente os mesmos JSONs (há teste para isso). Empate na
 grafia oficial da empresa tem desempate fixo e o export sai na ordem da planilha (`ORDER BY _linha`), em vez da ordem
@@ -159,8 +171,8 @@ em que o DuckDB terminou cada thread. Sem isso, um diff entre duas cargas mostra
   memória e o pipeline só pelo Airflow (já é assim no `docker compose`).
 - **Front sem build**: HTML + CSS + JS puros servidos pelo Flask (Leaflet, Chart.js e D3 via CDN). Cada painel tem
   um `.css` e um `.js` em `app/static/`; o JS do PROG ainda é um arquivo único (~4 mil linhas) com estado global.
-  O próximo passo seria ES modules com dependências explícitas, mas sem testes de front isso é refactor arriscado
-  para pouco ganho num painel interno.
+  Testes de navegador (Playwright, `pytest -m e2e`) abrem os painéis e falham com qualquer erro de JS ou
+  requisição quebrada; são a rede de segurança para quebrar o PROG em ES modules depois.
 - **Seguro por padrão**: o servidor não sobe com `DEMO_MODE=1` e dados reais (`FONTE` ≠ `demo`), nem fora do demo
   sem `SECRET_KEY` (ou com o valor de exemplo).
 - **Dados fictícios de propósito**: os dados reais são de órgão público e têm CPF, CNPJ e endereços (LGPD).
@@ -175,7 +187,7 @@ temporário isolado, e mede cada etapa pelo próprio relatório da execução
 
 Mediana de 3 rodadas por escala, num notebook (Windows 11, 12 CPUs), com o warehouse vazio:
 
-| escala | linhas no bronze | maior aba (limite do Excel: 1.048.576) | extract* | bronze | geo | dbt (18 modelos + 32 testes) | serve | total |
+| escala | linhas no bronze | maior aba (limite do Excel: 1.048.576) | extract* | bronze | geo | dbt (18 modelos + 33 testes) | serve | total |
 |---|---|---|---|---|---|---|---|---|
 | 1x | 1.385 | 821 | 2,7 s | 2,2 s | 0,9 s | 28,3 s | 0,4 s | 37 s |
 | 10x | 13.651 | 8.176 | 15,6 s | 10,6 s | 1,0 s | 28,2 s | 2,2 s | 59 s |
@@ -189,7 +201,7 @@ Mediana de 3 rodadas por escala, num notebook (Windows 11, 12 CPUs), com o wareh
   (`pipeline/carga.py`, ~40 mil linhas/s, preservando vazio × NULL, aspas e quebras de linha). Em 1x o bronze caiu de
   23 s para 3 s, com o mesmo resultado publicado byte a byte.
 - **O dbt não é o gargalo**: fica em ~28 s de 1x a 100x. É custo fixo (subir o dbt, compilar 18 modelos, rodar
-  32 testes); o DuckDB transforma 138 mil linhas sem esforço.
+  33 testes); o DuckDB transforma 138 mil linhas sem esforço.
 - **O gargalo agora é ler .xlsx** (openpyxl, ~2 mil linhas/s): com a carga em lote, quase todo o tempo do bronze é
   leitura da planilha. Como a fonte é Excel, o teto é ~1 milhão de linhas por aba (~1.270x); se a fonte crescer
   até lá, o próximo passo é trocar o leitor (ex.: `python-calamine`) ou pedir a fonte em CSV/Parquet, medindo de novo.
@@ -198,6 +210,20 @@ Mediana de 3 rodadas por escala, num notebook (Windows 11, 12 CPUs), com o wareh
   volume real desse tamanho, o caminho é paginar/filtrar no servidor em vez de mandar tudo para o navegador.
 
 ---
+
+## Limitações e próximos passos
+O que este projeto **não** resolve, e o que eu faria a seguir:
+
+- **A fonte é Excel.** O teto é o da planilha (1.048.576 linhas por aba); no benchmark 100x a maior aba usa 8% disso.
+  Antes de chegar perto, a origem tem que virar banco ou API, e o bronze passa a ler de lá (o resto não muda).
+- **dbt sem modelos incrementais.** Reconstruir tudo leva ~28 s em qualquer escala testada; incremental traria
+  complexidade (late data, `unique_key`, full refresh) para economizar segundos. Vale a pena quando o dbt passar de minutos.
+- **Sem Spark** pelo mesmo motivo: 138 mil linhas cabem com folga num DuckDB.
+- **Site com 1 worker.** SSE e o lock do pipeline vivem em memória; para mais de um processo, Redis pub/sub.
+- **JS do PROG em um arquivo** (~4 mil linhas, estado global). Agora há testes de navegador para refatorar com segurança.
+- **`/dados/detalhes` devolve a lista inteira.** Com o volume atual é instantâneo; com 100x vale paginar no servidor.
+- **O gerador de dados fictícios fica fora do mypy**: é código de teste, cheio de aleatoriedade, e tipá-lo não pega bug.
+- **Geocodificação real** (Nominatim) é limitada a 1 req/s; com dados reais, o cache incremental é o que a torna viável.
 
 ## Rodando
 
@@ -237,8 +263,9 @@ make dbt-docs                 # documentação e linhagem do dbt
 `.github/workflows/pipeline.yml`, em todo push e nos dias úteis:
 
 1. **qualidade**: `ruff` (estilo e bugs comuns) e `mypy` (tipos), em versões fixas. Localmente: `make lint`.
-2. **pipeline**: testes unitários, backfill + build completo com os 32 testes, teste ponta a ponta do contrato do
-   dashboard, `dbt docs` publicado no GitHub Pages e resumo da execução no job.
+2. **pipeline**: testes unitários, backfill + build completo com os 33 testes, teste ponta a ponta do contrato do
+   dashboard, teste no navegador (Playwright + Chromium), `dbt docs` publicado no GitHub Pages e resumo da
+   execução no job.
 3. **airflow**: instala Airflow 3 com as constraints oficiais + Cosmos e valida a DAG (importa sem erro, ordem das
    etapas, Write-Audit-Publish, um task por modelo dbt, garantias de concorrência).
 4. **docker**: valida o `docker-compose.yml` e builda as imagens.
