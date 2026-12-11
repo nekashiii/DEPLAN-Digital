@@ -2,13 +2,18 @@
 ENRIQUECIMENTO GEO: endereço -> (lat, lon) -> subprefeitura.
 
 Incremental: cada endereço (normalizado) é geocodificado UMA vez e fica no cache geo.cache,
-que sobrevive entre execuções. A cada rodada só vão para o geocodificador os endereços novos.
+que sobrevive entre execuções. A cada rodada só vão para o geocodificador os endereços novos, mais os que
+falharam há mais de GEO_RETENTAR_FALHAS_DIAS dias (padrão 7): falha de geocoding costuma ser temporária
+(serviço fora, endereço corrigido, regra de limpeza nova) e não deve ficar presa no cache para sempre.
+
+Antes de geocodificar, tira "S/N", "s/nº" e "sem número" do endereço: não é parte do nome da rua e atrapalha
+o geocodificador (o Nominatim, por exemplo, não acha "Rua X, S/N" mas acha "Rua X").
 
 Provedores:
   - 'simulado' (padrão / demo): determinístico, sem rede. Se a rua está em pipeline/ref/ruas_sp.csv
     (ruas reais do OpenStreetMap), devolve o ponto sobre a rua; senão sorteia um ponto dentro de uma
-    subprefeitura a partir do hash do endereço e "falha" em ~4% dos casos e em endereços S/N,
-    para o pipeline ter que lidar com endereço não localizado, como acontece de verdade.
+    subprefeitura a partir do hash do endereço e "falha" em ~1% dos casos, para o pipeline ter que lidar
+    com endereço não localizado, como acontece de verdade.
   - 'nominatim': OpenStreetMap (1 consulta/s, como no sistema original). Use só com dados reais.
 
 Depois do geocoding, a subprefeitura é calculada por point-in-polygon nos 32 polígonos oficiais.
@@ -27,16 +32,24 @@ import duckdb
 from . import geo
 from .carga import inserir_em_lote
 
+_SEM_NUMERO = re.compile(r'[,\s]*\b(?:s\s*/\s*n[º°o]?|sem\s+n[uú]mero)\.?(?=[\s,]|$)', re.IGNORECASE)
+
+
+def limpar_para_geocodificar(endereco: str) -> str:
+    """'Rua X, S/N' -> 'Rua X'. Só tira a marca de "sem número"; o resto do endereço fica como veio."""
+    return _SEM_NUMERO.sub('', endereco).strip(' ,')
+
 
 def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
     """Sem rede e determinístico. Rua presente em pipeline/ref/ruas_sp.csv -> ponto sobre a rua real;
-    senão, ponto sorteado dentro de uma subprefeitura. ~4% e endereços S/N "não são localizados"."""
+    senão, ponto sorteado dentro de uma subprefeitura. ~1% dos endereços "não são localizados"."""
+    endereco = limpar_para_geocodificar(endereco)
     chave = geo.norm_endereco(endereco)
-    if not chave or re.search(r'\bs n\b', chave):
+    if not chave:
         return None
     semente = int(hashlib.sha1(chave.encode()).hexdigest()[:12], 16)
     rng = random.Random(semente)
-    if rng.random() < 0.04:
+    if rng.random() < 0.01:
         return None
     ponto = geo.ponto_da_rua(endereco)
     if ponto:
@@ -48,7 +61,8 @@ def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
 def geocodificar_nominatim(endereco: str) -> tuple[float, float] | None:     # pragma: no cover (rede)
     import requests
     time.sleep(1.1)
-    params: dict[str, str | int] = {'q': f'{endereco}, São Paulo, SP, Brasil', 'format': 'json', 'limit': 1}
+    q = f'{limpar_para_geocodificar(endereco)}, São Paulo, SP, Brasil'
+    params: dict[str, str | int] = {'q': q, 'format': 'json', 'limit': 1}
     r = requests.get('https://nominatim.openstreetmap.org/search', params=params,
                      headers={'User-Agent': 'sehab-pipeline-portfolio/1.0'}, timeout=30)
     r.raise_for_status()
@@ -73,6 +87,9 @@ def enriquecer(con: duckdb.DuckDBPyConnection, provedor: str | None = None) -> d
 
     union = ' UNION '.join(f'SELECT DISTINCT "{c}" AS e FROM bronze.{t} WHERE "{c}" IS NOT NULL' for t, c in _FONTES)
     enderecos = [r[0] for r in con.execute(union).fetchall()]
+    dias = int(os.environ.get('GEO_RETENTAR_FALHAS_DIAS', '7'))
+    retentadas = con.execute(f"""DELETE FROM geo.cache WHERE status = 'nao_encontrado'
+                                 AND geocodificado_em < now()::TIMESTAMP - INTERVAL {dias} DAY""").fetchone()
     em_cache = {r[0] for r in con.execute('SELECT chave FROM geo.cache').fetchall()}
 
     novos, vistos = [], set()
@@ -102,4 +119,5 @@ def enriquecer(con: duckdb.DuckDBPyConnection, provedor: str | None = None) -> d
 
     total = con.execute('SELECT count(*) FROM geo.cache').fetchone()[0]  # type: ignore[index]  # count(*) sempre devolve 1 linha
     return {'enderecos_distintos': len({geo.norm_endereco(e) for e in enderecos} - {''}),
-            'novos_geocodificados': len(linhas), 'em_cache': total, 'provedor': provedor}
+            'novos_geocodificados': len(linhas), 'falhas_retentadas': retentadas[0] if retentadas else 0,
+            'em_cache': total, 'provedor': provedor}
