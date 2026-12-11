@@ -10,6 +10,8 @@ quem calcula os números é o pipeline (pipeline/run.py), não o servidor.
 from __future__ import annotations
 
 import contextlib
+import gzip
+import hashlib
 import json
 import os
 import queue
@@ -26,7 +28,7 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 from werkzeug.security import check_password_hash
 
 RAIZ = Path(__file__).resolve().parents[1]
-GOLD = RAIZ / 'data' / 'gold'
+GOLD = Path(os.environ.get('SEHAB_HOME', RAIZ)) / 'data' / 'gold'   # mesma regra do pipeline (pipeline/steps.py)
 PROG_DIR = RAIZ / 'data' / 'prog'
 PROG_DEMO = PROG_DIR / 'planilha_demo.xlsx'
 PROG_SESSOES = PROG_DIR / 'sessoes'
@@ -169,11 +171,72 @@ def _loop_pipeline() -> None:
         rodar_pipeline()
 
 
+# ------------------------------------------------------------------ camada gold: leitura e entrega
+# Os JSONs só mudam quando o pipeline publica. Então: lê e faz o parse uma vez por publicação (chave = mtime),
+# devolve só a fatia pedida (categoria/subprefeitura), comprime com gzip uma vez por fatia e responde 304 quando
+# o navegador já tem a versão atual (ETag). Em 10x o detalhamento caiu de 14 MB por clique para ~0,4 MB.
+_gold_cache: dict[str, tuple[int, object]] = {}
+_resp_cache: dict[tuple, tuple[str, bytes, bytes]] = {}
+_gold_lock = threading.Lock()
+
+
+def _versao_gold(nome: str) -> int:
+    try:
+        return (GOLD / nome).stat().st_mtime_ns
+    except FileNotFoundError:
+        return 0
+
+
+def _gold(nome: str):
+    versao = _versao_gold(nome)
+    if not versao:
+        return {}
+    with _gold_lock:
+        c = _gold_cache.get(nome)
+        if c is None or c[0] != versao:
+            c = (versao, json.loads((GOLD / nome).read_text(encoding='utf-8')))
+            _gold_cache[nome] = c
+        return c[1]
+
+
+def _responder(chave: tuple, gerar):
+    """JSON com ETag + gzip, calculados uma vez por (chave, versão dos arquivos gold)."""
+    with _gold_lock:
+        pronto = _resp_cache.get(chave)
+    if pronto is None:
+        corpo = json.dumps(gerar(), ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        etag = hashlib.sha1(repr(chave).encode() + corpo).hexdigest()[:20]
+        pronto = (etag, corpo, gzip.compress(corpo, 6))
+        with _gold_lock:
+            if len(_resp_cache) > 256:          # só cresce com publicações novas; limpa de vez em quando
+                _resp_cache.clear()
+            _resp_cache[chave] = pronto
+    etag, corpo, comprimido = pronto
+    if request.if_none_match.contains(etag):
+        r = Response(status=304)
+    elif 'gzip' in request.headers.get('Accept-Encoding', ''):
+        r = Response(comprimido, mimetype='application/json')
+        r.headers['Content-Encoding'] = 'gzip'
+    else:
+        r = Response(corpo, mimetype='application/json')
+    r.set_etag(etag)
+    r.headers['Cache-Control'] = 'private, no-cache'     # o navegador guarda, mas confirma a versão (304 é barato)
+    r.headers['Vary'] = 'Accept-Encoding'
+    return r
+
+
 def _json_gold(nome: str):
-    p = GOLD / nome
-    if not p.exists():
-        return jsonify({}), 200
-    return Response(p.read_bytes(), mimetype='application/json')
+    return _responder((nome, _versao_gold(nome)), lambda: _gold(nome))
+
+
+def _fatia(nome: str, cat: str, sub: str | None):
+    """Linhas de uma categoria de detalhes.json/pontos.json, opcionalmente só de uma subprefeitura.
+    pontos.json é alinhado por índice com detalhes.json, então o filtro de subprefeitura usa as linhas de detalhes."""
+    linhas = _gold(nome).get(cat) or []
+    if not sub:
+        return linhas
+    base = _gold('detalhes.json').get(cat) or []
+    return [x for x, r in zip(linhas, base, strict=False) if r.get('Subprefeitura') == sub]
 
 
 # ------------------------------------------------------------------ rotas: acesso
@@ -221,13 +284,23 @@ def dados_carregar():
 @app.route('/dados/detalhes')
 @api_login_required
 def dados_detalhes():
-    return _json_gold('detalhes.json')
+    """Sem parâmetros: tudo (compatibilidade). Com ?cat=notificados[&sub=Sé]: só a fatia que a tela vai mostrar."""
+    cat = request.args.get('cat')
+    if not cat:
+        return _json_gold('detalhes.json')
+    sub = request.args.get('sub') or None
+    return _responder(('detalhes', cat, sub, _versao_gold('detalhes.json')), lambda: _fatia('detalhes.json', cat, sub))
 
 
 @app.route('/dados/pontos')
 @api_login_required
 def dados_pontos():
-    return _json_gold('pontos.json')
+    cat = request.args.get('cat')
+    if not cat:
+        return _json_gold('pontos.json')
+    sub = request.args.get('sub') or None
+    versao = (_versao_gold('pontos.json'), _versao_gold('detalhes.json'))
+    return _responder(('pontos', cat, sub, versao), lambda: _fatia('pontos.json', cat, sub))
 
 
 # ------------------------------------------------------------------ rotas: Pipeline
