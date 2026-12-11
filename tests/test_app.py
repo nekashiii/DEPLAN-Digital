@@ -89,3 +89,43 @@ def test_healthz_avisa_painel_parado(cliente, app_mod, monkeypatch, tmp_path):
 
     monkeypatch.setenv('GOLD_MAX_HORAS', '100')
     assert cliente.get('/healthz').status_code == 200
+
+
+def test_detalhes_por_fatia_com_gzip_e_304(logado, app_mod, monkeypatch, tmp_path):
+    import gzip
+    import json
+    detalhes = {'multas': [{'Nº Processo': '1', 'Subprefeitura': 'Sé'}, {'Nº Processo': '2', 'Subprefeitura': 'Lapa'},
+                           {'Nº Processo': '3', 'Subprefeitura': 'Sé'}],
+                'notificados': [{'Nº SEI': 'x', 'Subprefeitura': 'Sé'}]}
+    pontos = {'multas': [[-23.5, -46.6], None, [-23.6, -46.7]], 'notificados': [None]}
+    (tmp_path / 'detalhes.json').write_text(json.dumps(detalhes), encoding='utf-8')
+    (tmp_path / 'pontos.json').write_text(json.dumps(pontos), encoding='utf-8')
+    monkeypatch.setattr(app_mod, 'GOLD', tmp_path)
+
+    # só a categoria pedida, e comprimida quando o navegador aceita gzip
+    r = logado.get('/dados/detalhes?cat=multas', headers={'Accept-Encoding': 'gzip'})
+    assert r.headers['Content-Encoding'] == 'gzip'
+    assert [x['Nº Processo'] for x in json.loads(gzip.decompress(r.data))] == ['1', '2', '3']
+
+    # a mesma versão de novo -> 304 sem corpo
+    r2 = logado.get('/dados/detalhes?cat=multas', headers={'If-None-Match': r.headers['ETag']})
+    assert r2.status_code == 304 and not r2.data
+
+    # subprefeitura: pontos continuam alinhados com as linhas
+    linhas = logado.get('/dados/detalhes?cat=multas&sub=Sé').get_json()
+    pts = logado.get('/dados/pontos?cat=multas&sub=Sé').get_json()
+    assert [x['Nº Processo'] for x in linhas] == ['1', '3'] and pts == [[-23.5, -46.6], [-23.6, -46.7]]
+
+    # categoria que não existe -> lista vazia; sem parâmetro -> tudo (compatibilidade)
+    assert logado.get('/dados/detalhes?cat=nada').get_json() == []
+    assert set(logado.get('/dados/detalhes').get_json()) == {'multas', 'notificados'}
+
+    # publicação nova (arquivo regravado) -> ETag muda e o conteúdo novo aparece
+    import os
+    import time
+    detalhes['multas'] = detalhes['multas'][:1]
+    (tmp_path / 'detalhes.json').write_text(json.dumps(detalhes), encoding='utf-8')
+    futuro = time.time() + 5
+    os.utime(tmp_path / 'detalhes.json', (futuro, futuro))
+    r3 = logado.get('/dados/detalhes?cat=multas', headers={'If-None-Match': r.headers['ETag']})
+    assert r3.status_code == 200 and len(r3.get_json()) == 1

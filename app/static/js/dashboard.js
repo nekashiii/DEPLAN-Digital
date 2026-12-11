@@ -355,16 +355,20 @@ function gerarPdfDashboard() {
 
   const $ = id => document.getElementById(id);
   const ov = $('dd-overlay'), body = $('dd-body'), search = $('dd-search'), btnExp = $('dd-export');
-  let cache = null, state = {key:null, cols:[], rows:[], view:[], sortCol:null, sortDir:1, limit:300};
+  // uma categoria por vez (o servidor manda só a fatia pedida, com gzip); guarda as que já vieram
+  let cache = {}, state = {key:null, cols:[], rows:[], view:[], sortCol:null, sortDir:1, limit:300};
+  if (typeof window.applyData === 'function') {   // dados novos -> busca de novo na próxima abertura
+    const _ap = window.applyData; window.applyData = function(){ cache = {}; return _ap.apply(this, arguments); };
+  }
 
-  async function getDetalhes(){
-    if(cache) return cache;
+  async function getDetalhes(key){
+    if(cache[key]) return cache[key];
     try{
-      const r = await fetch('/dados/detalhes');
+      const r = await fetch('/dados/detalhes?cat='+encodeURIComponent(key));
       if(!r.ok) throw new Error('HTTP '+r.status);
-      cache = await r.json();
-    }catch(e){ cache = {__erro: String(e.message||e)}; }
-    return cache;
+      const rows = await r.json();
+      return (cache[key] = {[key]: rows});
+    }catch(e){ return {__erro: String(e.message||e)}; }
   }
 
   function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -378,7 +382,7 @@ function gerarPdfDashboard() {
     search.value = ''; btnExp.disabled = true;
     ov.classList.add('on'); document.body.style.overflow = 'hidden';
 
-    const D = await getDetalhes();
+    const D = await getDetalhes(key);
     let rows = D && Array.isArray(D[key]) ? D[key] : null;
     if(rows && opts && opts.sub) rows = rows.filter(r => r['Subprefeitura'] === opts.sub);
     if(!rows){
@@ -713,13 +717,20 @@ function gerarPdfDashboard() {
   let det = null, pts = null, items = [], ctx = {}, pinned = false, entered = false, timer = null;
   let dm = null, dData = null, dBase = null, dRef = null, bi = 0, errs = 0, oks = 0, labels = false, wide = false, colorBy = 'um', stCol = {}, sort = {k:'v', d:-1};
 
-  async function carregar(force){
-    if (det && pts && !force) return;
-    const [a, b] = await Promise.all([fetch('/dados/detalhes').then(r => r.json()), fetch('/dados/pontos').then(r => r.json())]);
-    det = a; pts = b;
+  // só a categoria + subprefeitura do painel aberto (linhas e pontos alinhados pelo índice)
+  let vistos = {};
+  async function carregar(cat, sub){
+    const k = cat + '|' + sub;
+    if (!vistos[k]) {
+      const q = '?cat=' + encodeURIComponent(cat) + '&sub=' + encodeURIComponent(sub);
+      const pega = u => fetch(u + q).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+      const [a, b] = await Promise.all([pega('/dados/detalhes'), pega('/dados/pontos')]);
+      vistos[k] = [a, b];
+    }
+    det = {[cat]: vistos[k][0]}; pts = {[cat]: vistos[k][1]};
   }
   if (typeof window.applyData === 'function') {   // dados novos -> recarrega na proxima abertura
-    const _ap = window.applyData; window.applyData = function(){ det = pts = null; return _ap.apply(this, arguments); };
+    const _ap = window.applyData; window.applyData = function(){ det = pts = null; vistos = {}; return _ap.apply(this, arguments); };
   }
 
   const v1 = (r, ks) => { for (const k of ks) { const x = r[k]; if (x != null && String(x).trim() !== '') return String(x).trim(); } return ''; };
@@ -751,7 +762,7 @@ function gerarPdfDashboard() {
     $('fd-t').textContent = sub; $('fd-s').textContent = rotulo + ' · empreendimentos no mapa';
     $('fd-k').innerHTML = 'Carregando…'; $('fd-l').innerHTML = ''; $('fd-q').value = '';
     entered = false; clearTimeout(timer); $('fd').classList.add('open');
-    try { await carregar(); } catch (e) { $('fd-k').textContent = 'Não consegui buscar os registros (' + e.message + ').'; return; }
+    try { await carregar(cat, sub); } catch (e) { $('fd-k').textContent = 'Não consegui buscar os registros (' + e.message + ').'; return; }
     items = montar(cat, sub);
     const comC = items.filter(i => i.c).length, nReg = items.reduce((a, i) => a + i.regs.length, 0), un = unidade || 'registros';
     $('fd-k').innerHTML = '<span><b>' + fmt(nReg) + '</b> processo(s)</span><span>· <b>' + fmt(items.length) + '</b> endereço(s)</span>' +
