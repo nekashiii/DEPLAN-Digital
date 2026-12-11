@@ -431,6 +431,8 @@ def iniciar() -> None:
         rodar_pipeline()
     if INTERVALO_PIPELINE_MIN > 0:
         threading.Thread(target=_loop_pipeline, daemon=True).start()
+    # lê os JSONs gold em segundo plano: o primeiro clique depois de um deploy não paga o parse (~1,5 s no Render)
+    threading.Thread(target=lambda: [_gold(n) for n in ('detalhes.json', 'pontos.json')], daemon=True).start()
 
 
 iniciar()
