@@ -11,7 +11,7 @@ bagunçadas em indicadores confiáveis, testados e rastreáveis.
 > mas nenhuma empresa, CNPJ, pessoa ou processo é real. Só os nomes de rua são reais (OpenStreetMap), sempre
 > sem número de imóvel, para o mapa e o Street View mostrarem cidade de verdade.
 
-**Demo:** acesse com `demo` / `demo` → Dashboard Fiscalização · Dashboard PROG · Pipeline de dados
+**Demo:** [sehab-platform.onrender.com](https://sehab-platform.onrender.com) · acesse com `demo` / `demo` → Dashboard Fiscalização · Dashboard PROG · Pipeline de dados
 
 | Dashboard Fiscalização | Tela Pipeline de dados | DAG no Airflow |
 |---|---|---|
