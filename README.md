@@ -210,10 +210,18 @@ Mediana de 3 rodadas por escala, num notebook (Windows 11, 12 CPUs), com o wareh
   Gerar é barato; o problema era **mandar** tudo isso para o navegador, o que resolvi na entrega (abaixo).
 
 **Entrega para o navegador.** Antes, abrir uma tabela de detalhe ou o painel do mapa baixava o `detalhes.json`
-inteiro. Agora o servidor lê o JSON uma vez por publicação, devolve só a fatia pedida
-(`/dados/detalhes?cat=notificados`, `/dados/pontos?cat=...&sub=...`), comprime com gzip uma vez por fatia e
-responde 304 quando o navegador já tem a versão atual (ETag). Busca, ordenação e exportação continuam no navegador,
-sobre a categoria inteira, então a tela se comporta igual. Medido no navegador, base 10x, rede simulada de 4G (10 Mbps):
+inteiro. Agora o **pipeline publica a gold já fatiada e comprimida** (`data/gold/fatias/`: uma categoria por arquivo
+para a tabela, uma categoria × subprefeitura para o mapa, tudo em gzip) e o site só envia arquivos prontos, com ETag
+(304 quando o navegador já tem a versão). Cada publicação vai para um diretório novo e um ponteiro (`fatias/ATUAL`) é
+trocado de forma atômica, então o site nunca lê uma publicação pela metade. Busca, ordenação e exportação continuam
+no navegador, sobre a categoria inteira, então a tela se comporta igual.
+
+Por que no pipeline e não no servidor: a primeira versão fazia o parse e o gzip no servidor, com cache. Funcionou na
+minha máquina e travou no Render grátis (0,1 CPU): as rotas que liam a gold ficavam presas e o worker reiniciava.
+Fatiar na publicação tira todo o trabalho pesado do caminho da requisição. Reproduzido com Docker nos limites do
+Render (`--cpus=0.1 --memory=512m`, gunicorn): 48 requisições simultâneas em 1,9 s, sem falha, 58 MB de memória.
+
+Medido no navegador, base 10x, rede simulada de 4G (10 Mbps):
 
 | ação | antes | depois |
 |---|---|---|
