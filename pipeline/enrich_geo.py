@@ -12,8 +12,8 @@ o geocodificador (o Nominatim, por exemplo, não acha "Rua X, S/N" mas acha "Rua
 Provedores:
   - 'simulado' (padrão / demo): determinístico, sem rede. Se a rua está em pipeline/ref/ruas_sp.csv
     (ruas reais do OpenStreetMap), devolve o ponto sobre a rua; senão sorteia um ponto dentro de uma
-    subprefeitura a partir do hash do endereço e "falha" em ~1% dos casos, para o pipeline ter que lidar
-    com endereço não localizado, como acontece de verdade.
+    subprefeitura a partir do hash do endereço. Não falha: o caminho de "endereço não localizado"
+    (status nao_encontrado, retentativa, contagem no mapa) é coberto pelos testes com um provedor que falha.
   - 'nominatim': OpenStreetMap (1 consulta/s, como no sistema original). Use só com dados reais.
 
 Depois do geocoding, a subprefeitura é calculada por point-in-polygon nos 32 polígonos oficiais.
@@ -42,15 +42,12 @@ def limpar_para_geocodificar(endereco: str) -> str:
 
 def geocodificar_simulado(endereco: str) -> tuple[float, float] | None:
     """Sem rede e determinístico. Rua presente em pipeline/ref/ruas_sp.csv -> ponto sobre a rua real;
-    senão, ponto sorteado dentro de uma subprefeitura. ~1% dos endereços "não são localizados"."""
+    senão, ponto sorteado dentro de uma subprefeitura (a partir do hash do endereço)."""
     endereco = limpar_para_geocodificar(endereco)
     chave = geo.norm_endereco(endereco)
     if not chave:
         return None
-    semente = int(hashlib.sha1(chave.encode()).hexdigest()[:12], 16)
-    rng = random.Random(semente)
-    if rng.random() < 0.01:
-        return None
+    rng = random.Random(int(hashlib.sha1(chave.encode()).hexdigest()[:12], 16))
     ponto = geo.ponto_da_rua(endereco)
     if ponto:
         return ponto
