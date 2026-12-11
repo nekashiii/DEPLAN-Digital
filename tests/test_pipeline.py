@@ -32,9 +32,46 @@ def test_ponto_fora_de_sp():
     assert geo.subprefeitura_do_ponto(-22.9, -43.2) is None        # Rio de Janeiro
 
 
-def test_geocoder_simulado_e_deterministico_e_falha_sem_numero():
+def test_geocoder_simulado_e_deterministico():
     assert geocodificar_simulado('Rua X, 10') == geocodificar_simulado('rua  x,  10')
-    assert geocodificar_simulado('Rua X, S/N') is None
+
+
+@pytest.mark.parametrize(('endereco', 'limpo'), [
+    ('Rua Pio XII, S/N', 'Rua Pio XII'),
+    ('Rua Pio XII, s/nº', 'Rua Pio XII'),
+    ('Rua Pio XII S/N', 'Rua Pio XII'),
+    ('Rua Pio XII, sem número', 'Rua Pio XII'),
+    ('Rua Sena Madureira', 'Rua Sena Madureira'),       # "S...n" no nome da rua não é "sem número"
+    ('Rua das Snakes, 12', 'Rua das Snakes, 12'),
+])
+def test_sem_numero_sai_antes_de_geocodificar(endereco, limpo):
+    from pipeline.enrich_geo import limpar_para_geocodificar
+    assert limpar_para_geocodificar(endereco) == limpo
+
+
+def test_endereco_sem_numero_e_localizado_na_rua():
+    # antes, todo "S/N" virava "não localizado"; a rua está no CSV de ruas reais, então cai sobre ela
+    assert geocodificar_simulado('Avenida Dedo de Deus, S/N') == (-23.563487, -46.537562)
+
+
+def test_falha_de_geocoding_e_retentada_depois_de_uns_dias(monkeypatch):
+    import datetime as dt
+
+    from pipeline import enrich_geo
+    con = duckdb.connect()
+    con.execute('CREATE SCHEMA bronze')
+    for t, c in enrich_geo._FONTES:
+        con.execute(f'CREATE TABLE bronze.{t} ("{c}" VARCHAR)')
+    con.execute("INSERT INTO bronze.hishmp__construtora VALUES ('Rua Velha'), ('Rua Nova')")
+    monkeypatch.setattr(enrich_geo, 'PROVEDORES', {'teste': lambda e: None})
+    assert enrich_geo.enriquecer(con, 'teste')['novos_geocodificados'] == 2      # as duas falham
+    assert enrich_geo.enriquecer(con, 'teste')['novos_geocodificados'] == 0      # falha recente: fica no cache
+    dez_dias = dt.datetime.now() - dt.timedelta(days=10)
+    con.execute("UPDATE geo.cache SET geocodificado_em = ? WHERE endereco = 'Rua Velha'", [dez_dias])
+    monkeypatch.setattr(enrich_geo, 'PROVEDORES', {'teste': lambda e: (-23.55, -46.63)})
+    r = enrich_geo.enriquecer(con, 'teste')
+    assert (r['falhas_retentadas'], r['novos_geocodificados']) == (1, 1)         # só a antiga é tentada de novo
+    assert con.execute("SELECT status FROM geo.cache WHERE endereco = 'Rua Velha'").fetchone() == ('ok',)
 
 
 # ---------------------------------------------------------------- bronze
