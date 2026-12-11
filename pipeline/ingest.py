@@ -21,6 +21,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string
 from openpyxl.workbook.workbook import Workbook
 
+from .carga import inserir_em_lote
 from .contracts import CONTRATOS
 
 
@@ -137,9 +138,7 @@ def ingerir(con: duckdb.DuckDBPyConnection, arquivos: dict[str, Path], carga_id:
             valores = [vals.get(c) for c in colunas]
             h = hashlib.md5('|'.join('' if v is None else v for v in valores).encode()).hexdigest()
             registros.append(valores + [caminho.name, ws.title, n, carga_id, agora, h, data_referencia])
-        if registros:
-            ph = ', '.join(['?'] * (len(colunas) + 7))
-            con.executemany(f'INSERT INTO bronze.{tabela} VALUES ({ph})', registros)
+        inserir_em_lote(con, f'bronze.{tabela}', registros)
         con.execute('INSERT INTO bronze._cargas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     [carga_id, tabela, caminho.name, ws.title, sha256(caminho), len(registros),
                      achadas, ausentes, agora, data_referencia])

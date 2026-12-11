@@ -49,7 +49,8 @@ def extrair(raw_dir: Path, fonte: str | None = None, seed: int = 42,
 
     if fonte == 'demo':
         from .generate_fake_data import gerar
-        gerar(raw_dir, seed, data_referencia)
+        # DEMO_ESCALA > 1 só para benchmark de volume (pipeline/tools/benchmark.py)
+        gerar(raw_dir, seed, data_referencia, int(os.environ.get('DEMO_ESCALA', '1')))
     elif fonte == 'sharepoint':
         _baixar_sharepoint(os.environ['RESUMO_URL'], arquivos['resumo'])
         _baixar_sharepoint(os.environ['HISHMP_URL'], arquivos['hishmp'])

@@ -167,6 +167,36 @@ em que o DuckDB terminou cada thread. Sem isso, um diff entre duas cargas mostra
   O gerador separa o "mundo" (empresas e processos que evoluem no tempo, a partir de uma semente) da "sujeira"
   (erros de digitação, formatos misturados, duplicatas), então dá para testar o pipeline com a bagunça real sem expor ninguém.
 
+### Volume (benchmark)
+O gerador aceita uma escala (`DEMO_ESCALA`, ou `--escala` no `generate_fake_data`) que multiplica empresas, processos,
+fluxos, Airbnb e dação. `python -m pipeline.tools.benchmark` roda o pipeline inteiro em cada escala, num diretório
+temporário isolado, e mede cada etapa pelo próprio relatório da execução
+(resultado completo em [`docs/benchmark.md`](docs/benchmark.md)):
+
+Mediana de 3 rodadas por escala, num notebook (Windows 11, 12 CPUs), com o warehouse vazio:
+
+| escala | linhas no bronze | maior aba (limite do Excel: 1.048.576) | extract* | bronze | geo | dbt (18 modelos + 32 testes) | serve | total |
+|---|---|---|---|---|---|---|---|---|
+| 1x | 1.385 | 821 | 2,7 s | 2,2 s | 0,9 s | 28,3 s | 0,4 s | 37 s |
+| 10x | 13.651 | 8.176 | 15,6 s | 10,6 s | 1,0 s | 28,2 s | 2,2 s | 59 s |
+| 100x | 138.248 | 82.140 (8%) | 150,5 s | 67,8 s | 1,6 s | 28,5 s | 22,6 s | 266 s |
+
+\* na demo o extract é o gerador escrevendo os .xlsx; em produção é só o download das planilhas.
+
+**O que o benchmark mostrou e o que mudou:**
+- **Gargalo achado: `executemany` no DuckDB.** O bronze e o geo inseriam linha a linha (~330 linhas/s): em 10x o bronze
+  levava 104 s e o geo 51 s. Agora as linhas vão para um CSV temporário e entram num único `read_csv`
+  (`pipeline/carga.py`, ~40 mil linhas/s, preservando vazio × NULL, aspas e quebras de linha). Em 1x o bronze caiu de
+  23 s para 3 s, com o mesmo resultado publicado byte a byte.
+- **O dbt não é o gargalo**: fica em ~28 s de 1x a 100x. É custo fixo (subir o dbt, compilar 18 modelos, rodar
+  32 testes); o DuckDB transforma 138 mil linhas sem esforço.
+- **O gargalo agora é ler .xlsx** (openpyxl, ~2 mil linhas/s): com a carga em lote, quase todo o tempo do bronze é
+  leitura da planilha. Como a fonte é Excel, o teto é ~1 milhão de linhas por aba (~1.270x); se a fonte crescer
+  até lá, o próximo passo é trocar o leitor (ex.: `python-calamine`) ou pedir a fonte em CSV/Parquet, medindo de novo.
+- **O geo não cresce**: os endereços são ruas (sem número), então o cache incremental acerta quase tudo.
+- **O serve cresce linearmente** porque o painel recebe todas as linhas de detalhe em JSON (`detalhes.json`). Num
+  volume real desse tamanho, o caminho é paginar/filtrar no servidor em vez de mandar tudo para o navegador.
+
 ---
 
 ## Rodando
@@ -223,6 +253,7 @@ pipeline/   steps (as etapas) · run (CLI) · backfill · extract · ingest (bro
 dbt/        staging (silver) · intermediate · snapshots · marts (gold) · macros de limpeza · testes · seed das subprefeituras
 app/        Flask: login, seleção, Dashboard Fiscalização, Dashboard PROG, Pipeline de dados
             templates/ (HTML) · static/css e static/js (estilo e comportamento de cada painel)
+docs/       benchmark.md (volume) · img/ (prints)
 tests/      pytest: unidade, bordas (endereço, cabeçalho), site (rotas, upload, config), ponta a ponta, determinismo e DAG
 docker-compose.yml   Postgres + Airflow (api-server, scheduler, dag-processor) + site
 ```

@@ -55,20 +55,24 @@ D = dt.timedelta
 class Mundo:
     """Tudo que é 'verdade' no mundo fictício. Não depende da data de referência."""
 
-    def __init__(self, seed: int = 42):
+    def __init__(self, seed: int = 42, escala: int = 1):
+        """`escala` multiplica empresas, processos, fluxos, Airbnb e dação (benchmark de volume).
+        escala=1 gera exatamente o mundo da demo."""
+        if escala < 1:
+            raise ValueError('escala deve ser >= 1')
         self.rng = r = random.Random(seed)
         self.fake = Faker('pt_BR')
         self.fake.seed_instance(seed)
         self._seis: set[str] = set()
 
         self.empresas = []
-        for _ in range(260):
+        for _ in range(260 * escala):
             nome = self._empresa()
             self.empresas.append({'nome': nome, 'cnpj': self._cnpj(),
                                   'variante': nome.upper().replace(' LTDA', ' LTDA.') if r.random() < 0.15 else None})
 
         self.processos = []
-        for _ in range(980):
+        for _ in range(980 * escala):
             his1 = r.choice([0, 0, 0] + list(range(4, 320)))
             his2 = r.choice([0, 0] + list(range(4, 300)))
             hmp = r.choice([0, 0, 0, 0] + list(range(2, 160)))
@@ -81,12 +85,12 @@ class Mundo:
 
         # linha do tempo do fluxo sancionatório para parte dos processos com unidades
         candidatos = [p for p in self.processos if p['total'] > 0]
-        for p in r.sample(candidatos, 150):
+        for p in r.sample(candidatos, min(150 * escala, len(candidatos))):
             p['fluxo'] = self._linha_do_tempo(p)
 
         # Airbnb: denúncias com data própria; um processo pode ter várias unidades
         self.airbnb = []
-        for p in r.sample(self.processos, 320):
+        for p in r.sample(self.processos, 320 * escala):
             data = self._data(dt.date(2025, 1, 1))
             for _ in range(r.choice([1, 1, 1, 2, 3])):
                 pessoa = r.random() < 0.4
@@ -102,7 +106,7 @@ class Mundo:
                     'obs': r.choice(['', '', 'Anúncio removido', 'Reincidente', 'Aguardando resposta'])})
 
         self.dacao = []
-        for p in r.sample(self.processos, 10):
+        for p in r.sample(self.processos, 10 * escala):
             for _ in range(r.randint(1, 3)):
                 self.dacao.append({'p': p, 'sei_terr': self._sei(2026), 'nome': self.fake.name(),
                                    'doc': f'999.{r.randint(0, 999):03d}.000-00', 'end_terr': self._endereco(),
@@ -251,9 +255,9 @@ def _situacao(f: dict, hoje: dt.date) -> dict:
     return s
 
 
-def gerar(out: Path, seed: int = 42, data_referencia: dt.date | None = None) -> dict[str, Path]:
+def gerar(out: Path, seed: int = 42, data_referencia: dt.date | None = None, escala: int = 1) -> dict[str, Path]:
     hoje = data_referencia or dt.date.today()
-    m = Mundo(seed)
+    m = Mundo(seed, escala)
     r = random.Random(f'{seed}-{hoje.isoformat()}')     # sujeira muda a cada carga, o mundo não
     s = Sujeira(r)
     out.mkdir(parents=True, exist_ok=True)
@@ -421,8 +425,9 @@ def main():
     ap.add_argument('--seed', type=int, default=42)
     ap.add_argument('--out', default='data/raw')
     ap.add_argument('--data-referencia', type=dt.date.fromisoformat, default=None)
+    ap.add_argument('--escala', type=int, default=1, help='multiplica o volume (benchmark)')
     a = ap.parse_args()
-    for k, v in gerar(Path(a.out), a.seed, a.data_referencia).items():
+    for k, v in gerar(Path(a.out), a.seed, a.data_referencia, a.escala).items():
         print(f'[fake] {k}: {v}')
 
 
