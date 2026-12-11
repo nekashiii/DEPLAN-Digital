@@ -3,7 +3,7 @@ services:
     name: sehab-platform
     runtime: python
     plan: free                 # sem isso o Blueprint pode criar no plano pago
-    buildCommand: pip install -r requirements.txt && python -m pipeline.backfill --inicio 2025-06-02 --dias 28
+    buildCommand: pip install -r requirements.txt && python -m pipeline.backfill --inicio 2026-01-05 --dias 28
     healthCheckPath: /healthz  # o deploy só vira 'live' se o site responder; o UptimeRobot usa a mesma rota
     startCommand: gunicorn --chdir app app:app --workers 1 --threads 8 --timeout 120
     envVars:
@@ -13,3 +13,5 @@ services:
         value: "1"
       - key: FONTE
         value: demo
+      - key: DEMO_ESCALA       # demo com 10x o volume da base real (~9.800 notificações)
+        value: "10"

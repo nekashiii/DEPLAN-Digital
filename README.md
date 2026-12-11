@@ -206,8 +206,20 @@ Mediana de 3 rodadas por escala, num notebook (Windows 11, 12 CPUs), com o wareh
   leitura da planilha. Como a fonte é Excel, o teto é ~1 milhão de linhas por aba (~1.270x); se a fonte crescer
   até lá, o próximo passo é trocar o leitor (ex.: `python-calamine`) ou pedir a fonte em CSV/Parquet, medindo de novo.
 - **O geo não cresce**: os endereços são ruas (sem número), então o cache incremental acerta quase tudo.
-- **O serve cresce linearmente** porque o painel recebe todas as linhas de detalhe em JSON (`detalhes.json`). Num
-  volume real desse tamanho, o caminho é paginar/filtrar no servidor em vez de mandar tudo para o navegador.
+- **O serve cresce linearmente** porque gera o JSON de detalhe com todas as linhas (`detalhes.json`, 14 MB em 10x).
+  Gerar é barato; o problema era **mandar** tudo isso para o navegador, o que resolvi na entrega (abaixo).
+
+**Entrega para o navegador.** Antes, abrir uma tabela de detalhe ou o painel do mapa baixava o `detalhes.json`
+inteiro. Agora o servidor lê o JSON uma vez por publicação, devolve só a fatia pedida
+(`/dados/detalhes?cat=notificados`, `/dados/pontos?cat=...&sub=...`), comprime com gzip uma vez por fatia e
+responde 304 quando o navegador já tem a versão atual (ETag). Busca, ordenação e exportação continuam no navegador,
+sobre a categoria inteira, então a tela se comporta igual. Medido no navegador, base 10x, rede simulada de 4G (10 Mbps):
+
+| ação | antes | depois |
+|---|---|---|
+| abrir a tabela de notificados (9.800 linhas) | 12,3 s · 14,1 MB | 0,9 s · 0,44 MB |
+| abrir o painel do mapa de uma subprefeitura | 13,1 s · 15,5 MB | 0,14 s · 0,01 MB |
+| reabrir a mesma tabela | instantâneo (memória) | instantâneo (memória) |
 
 ---
 
@@ -221,7 +233,8 @@ O que este projeto **não** resolve, e o que eu faria a seguir:
 - **Sem Spark** pelo mesmo motivo: 138 mil linhas cabem com folga num DuckDB.
 - **Site com 1 worker.** SSE e o lock do pipeline vivem em memória; para mais de um processo, Redis pub/sub.
 - **JS do PROG em um arquivo** (~4 mil linhas, estado global). Agora há testes de navegador para refatorar com segurança.
-- **`/dados/detalhes` devolve a lista inteira.** Com o volume atual é instantâneo; com 100x vale paginar no servidor.
+- **A tabela de detalhe traz a categoria inteira** (gzip, ~0,4 MB em 10x), para busca e exportação ficarem no navegador.
+  Em 100x (~4 MB) vale mover busca e ordenação para o servidor e paginar de verdade.
 - **O gerador de dados fictícios fica fora do mypy**: é código de teste, cheio de aleatoriedade, e tipá-lo não pega bug.
 - **Geocodificação real** (Nominatim) é limitada a 1 req/s; com dados reais, o cache incremental é o que a torna viável.
 
