@@ -181,7 +181,7 @@ drawDonut('pie-multas','leg-multas',[
 drawDonut('pie-processos','leg-processos',[
   {label:'Multas Totais',      val:49, color:'#002060'},
   {label:'Com Defesa',         val:30, color:'#2563eb'},
-  {label:'Aguard. SMUL',    val:14, color:'#93c5fd'},
+  {label:'Aguard. cálculo', val:14, color:'#93c5fd'},
 ]);
 
 drawDonut('pie-empreend','leg-empreend',[
@@ -254,7 +254,7 @@ function applyData(D) {
   drawDonut('pie-processos','leg-processos',[
     {label:'Multas Totais',     val:D.multasTotais, color:'#002060'},
     {label:'Aguardando AJ',     val:D.aguAJ,         color:'#2563eb'},
-    {label:'Aguard. SMUL',   val:D.aguSmul,    color:'#93c5fd'},
+    {label:'Aguard. cálculo', val:D.aguSmul,    color:'#93c5fd'},
   ]);
   drawDonut('pie-empreend','leg-empreend',[
     {label:'Empreend. Notificados', val:D.notificados||0, color:'#002060'},
@@ -320,7 +320,7 @@ function gerarPdfDashboard() {
   const TITLES = {
     multas:'Multas Vigentes (Aplicadas)', canceladas:'Multas Canceladas', cobradas:'Multas Cobradas',
     alegFinais:'Alegações Finais', recursoPrefeito:'Recurso ao Prefeito',
-    aguSmul:'Processos Aguardando Cálculo SMUL', prazo15:'Aguardando Prazo 15 Dias (Sancionatório)',
+    aguSmul:'Processos Aguardando Cálculo da Multa', prazo15:'Aguardando Prazo 15 Dias (Sancionatório)',
     unidSmul:'Unidades Aguardando Cálculo de Multa', aguAJ:'Processos Aguardando AJ',
     notificados:'Empreendimentos Notificados',
     airbnb:'Processos Airbnb (Curta Temporada)', dacao:'Processos Dação em Pagamento',
@@ -331,7 +331,7 @@ function gerarPdfDashboard() {
   const BY_LABEL = {
     'Multas Aplicadas':'multas','Multas Totais':'multas','Multas Canceladas':'canceladas','Multas Cobradas':'cobradas',
     'Alegações Finais':'alegFinais','Recurso Prefeito':'recursoPrefeito','Aguardando AJ':'aguAJ','Com Defesa':'aguAJ',
-    'Aguard. SMUL':'aguSmul','Empreend. Notificados':'notificados',
+    'Aguard. cálculo':'aguSmul','Empreend. Notificados':'notificados',
     'Airbnb':'airbnb','Dação em Pagamento':'dacao','HIS 1 Fiscalizadas':'his1','HIS 2 Fiscalizadas':'his2','HMP Fiscalizadas':'hmp'
   };
   // fatias das rosquinhas: svgId -> {índice: chave}

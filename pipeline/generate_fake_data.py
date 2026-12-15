@@ -6,7 +6,7 @@ Reproduz a ESTRUTURA e a SUJEIRA das duas planilhas reais da fiscalização
 empresas, CNPJs, endereços, contribuintes e processos são inventados.
 
 O "mundo" fictício tem LINHA DO TEMPO: cada processo é notificado numa data e depois anda
-pelas etapas do fluxo sancionatório (prazo de 15 dias -> cálculo na SMUL -> multa -> cobrança,
+pelas etapas do fluxo sancionatório (prazo de 15 dias -> cálculo da multa -> multa -> cobrança,
 cancelamento, alegações finais ou recurso). `gerar(..., data_referencia=D)` devolve as planilhas
 COMO ELAS ESTARIAM NO DIA D. Rodando várias datas em sequência, o pipeline vê os processos
 mudarem de aba, e é isso que os snapshots do dbt registram.
