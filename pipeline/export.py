@@ -54,7 +54,7 @@ DETALHES_SQL: dict[str, str] = {
                       FROM gold.fct_etapa_processo WHERE etapa = 'alegacoes_finais' ''',
     'recursoPrefeito': f'''SELECT {_ETAPA_BASE}, status AS "Status"
                            FROM gold.fct_etapa_processo WHERE etapa = 'recurso_prefeito' ''',
-    'aguSmul': f'''SELECT {_ETAPA_BASE}, status AS "Situação", data_envio_smul AS "Enviado à SMUL em"
+    'aguSmul': f'''SELECT {_ETAPA_BASE}, status AS "Situação", data_envio_smul AS "Enviado para cálculo em"
                    FROM gold.fct_etapa_processo WHERE etapa = 'aguardando_smul' ''',
     'prazo15': f'''SELECT {_ETAPA_BASE} FROM gold.fct_etapa_processo WHERE etapa = 'prazo_15_dias' ''',
     'aguAJ': '''SELECT "processo" AS "Nº Processo", empresa AS "Empresa", unidades AS "Unidades",

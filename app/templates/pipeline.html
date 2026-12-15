@@ -198,7 +198,7 @@ fetch('/api/pipeline', {credentials:'same-origin'}).then(r => r.json()).then(r =
   $('funil').innerHTML = f.map(x => '<div class="funil-row"><span>'+esc(x.etapa)+'</span><div class="bar" style="width:'+(100*x.processos/max)+'%"></div><span class="n">'+fmt(x.processos)+'</span></div>').join('');
 
   // ---------- histórico
-  const NOME = {prazo_15_dias:'Prazo de 15 dias', aguardando_aj:'Consulta AJ', aguardando_smul:'Cálculo na SMUL',
+  const NOME = {prazo_15_dias:'Prazo de 15 dias', aguardando_aj:'Consulta AJ', aguardando_smul:'Cálculo da multa',
     multa_aplicada:'Multa aplicada', alegacoes_finais:'Alegações finais', recurso_prefeito:'Recurso ao prefeito',
     multas_cobradas:'Em cobrança', multas_canceladas:'Cancelada', multa_paga:'Paga'};
   const FINAL = new Set(['recurso_prefeito','multas_canceladas','multa_paga']);

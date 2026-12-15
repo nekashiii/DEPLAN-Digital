@@ -37,7 +37,7 @@ O setor acompanhava a fiscalização em duas planilhas online, preenchidas à m�
 | Planilha | O que tem |
 |---|---|
 | **Fiscalização HIS e HMP** | empreendimentos notificados, unidades HIS 1 / HIS 2 / HMP, processos Airbnb e dação em pagamento |
-| **Resumo Fiscalização** | uma aba por etapa do processo sancionatório: multas totais, aguardando cálculo SMUL, prazo de 15 dias, multas cobradas, canceladas, alegações finais, recurso ao prefeito |
+| **Resumo Fiscalização** | uma aba por etapa do processo sancionatório: multas totais, aguardando cálculo da multa, prazo de 15 dias, multas cobradas, canceladas, alegações finais, recurso ao prefeito |
 
 A primeira versão do painel dependia do Power Automate para copiar números prontos.
 Esta versão lê as planilhas direto e faz o trabalho de engenharia de dados no meio.
@@ -123,12 +123,12 @@ o que deixa o histórico reconstruível com backfill.
 | **gold** | modelo dimensional + marts do painel | `dim_empresa`, `dim_subprefeitura`, `fct_notificacao`, `fct_etapa_processo`, `fct_airbnb`, `fct_dacao`, `mart_kpis`, `mart_mapa_subprefeitura`, `mart_funil_sancionatorio`, `mart_evolucao_etapas`, `mart_tempo_por_etapa` |
 
 ### Histórico (SCD tipo 2)
-As planilhas só mostram **o agora**: quando um processo sai de "aguardando SMUL" e vira "multa aplicada", a
+As planilhas só mostram **o agora**: quando um processo sai de "aguardando cálculo da multa" e vira "multa aplicada", a
 informação de quando isso aconteceu se perde. O snapshot do dbt compara cada carga com a anterior e guarda só o que
 mudou (`dbt_valid_from` / `dbt_valid_to`). Com isso o painel responde perguntas que a planilha não responde:
 
 - **quantos processos havia em cada etapa** em qualquer data (`mart_evolucao_etapas`);
-- **quanto tempo cada etapa leva**, mediana e p90 (`mart_tempo_por_etapa`): por exemplo, o cálculo na SMUL é o gargalo.
+- **quanto tempo cada etapa leva**, mediana e p90 (`mart_tempo_por_etapa`): por exemplo, o cálculo da multa é o gargalo.
 
 O relógio do snapshot é a data de referência da carga, não a hora do servidor (macro `snapshot_get_time`), então
 reprocessar é determinístico. O teste `assert_snapshot_sem_sobreposicao` garante que nenhum processo tem duas
