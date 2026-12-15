@@ -7,6 +7,7 @@
 > - **Solução:** pipeline bronze → silver → gold (DuckDB + dbt) orquestrado pelo Airflow, com 33 testes de qualidade e publicação só depois da auditoria.
 > - **Stack:** Python · Airflow 3 · dbt · DuckDB · Flask · Docker · GitHub Actions (lint, tipos, testes e teste no navegador).
 > - **Demo:** [sehab-platform.onrender.com](https://sehab-platform.onrender.com) (login `demo` / `demo`). Todos os dados são fictícios.
+> - **Dois painéis:** fiscalização (alimentado pelo pipeline) e PROG, a produção habitacional por subprefeitura.
 > - **Destaque:** benchmark de volume achou o gargalo da carga e derrubou o bronze de 23 s para 3 s; abrir a tabela de detalhe caiu de 12,3 s para 0,9 s.
 
 Painel de fiscalização de Habitação de Interesse Social (HIS) e Habitação de Mercado Popular (HMP),
@@ -56,6 +57,23 @@ Esta versão lê as planilhas direto e faz o trabalho de engenharia de dados no 
 | Nº do processo digitado na coluna errada | `stg_resumo_etapas` |
 | Status com data colada (`12/02/2026-Processo arquivado`) | separado em `data_status` + `status_texto` |
 | Abas do Resumo sem endereço | JOIN pelo nº SEI com a planilha HIS/HMP traz empresa, endereço e subprefeitura |
+
+---
+
+## Dashboard PROG
+
+O segundo painel acompanha a **produção habitacional**: quantas unidades (UHs) e cartas de crédito saem, onde e em que estágio estão.
+Ele lê outra planilha, a consolidada do programa, com abas de provisão, urbanização, melhorias e reformas de conjuntos e as metas mensais por subprefeitura.
+
+![Dashboard PROG](docs/img/tela_prog.png)
+
+- **19 painéis em 6 grupos:** provisão (UHs entregues e cartas de crédito), UHs contratadas e obras a iniciar, urbanização,
+  reformas de conjuntos, melhorias habitacionais e um balanço da gestão.
+- **Atualização sem recarregar:** quem tem a planilha nova faz o upload na própria tela (`/prog/upload`, só `.xlsx` válido)
+  e todas as abas abertas recebem o aviso por SSE (`/prog/events`) e redesenham os gráficos. Na demo, cada sessão tem a sua cópia, então um visitante não troca os dados de outro.
+- **Processamento no navegador:** a planilha é lida com SheetJS e os gráficos saem em Chart.js, D3 e Leaflet; o servidor só guarda e entrega o arquivo.
+- **Diferença para o painel de fiscalização:** o PROG ainda lê a planilha direto, sem passar pelo pipeline em camadas. Levá-lo para o bronze/silver/gold
+  é o próximo passo natural (ver *Limitações*).
 
 ---
 
@@ -248,6 +266,7 @@ O que este projeto **não** resolve, e o que eu faria a seguir:
 - **Sem Spark** pelo mesmo motivo: 138 mil linhas cabem com folga num DuckDB.
 - **Site com 1 worker.** SSE e o lock do pipeline vivem em memória; para mais de um processo, Redis pub/sub.
 - **JS do PROG em um arquivo** (~4 mil linhas, estado global). Agora há testes de navegador para refatorar com segurança.
+- **O PROG não passa pelo pipeline.** Ele lê a planilha no navegador, sem contrato de schema nem testes de dados; o caminho é dar a ele as mesmas camadas do painel de fiscalização.
 - **A tabela de detalhe traz a categoria inteira** (gzip, ~0,4 MB em 10x), para busca e exportação ficarem no navegador.
   Em 100x (~4 MB) vale mover busca e ordenação para o servidor e paginar de verdade.
 - **O gerador de dados fictícios fica fora do mypy**: é código de teste, cheio de aleatoriedade, e tipá-lo não pega bug.
