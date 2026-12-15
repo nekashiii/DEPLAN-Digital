@@ -331,34 +331,6 @@ function sheetToMatrix(wb, sheetName) {
 function parseAllSheets(wb) {
   STATE.provUH       = sheetToObjects(wb, 'CONSOLIDADA PROVISÃO');
   
-  console.log('=== CARREGAMENTO STATE.provUH ===');
-  console.log('Total de registros:', STATE.provUH.length);
-  if (STATE.provUH.length > 0) {
-    console.log('Primeira linha:', STATE.provUH[0]);
-    console.log('Colunas disponíveis:', Object.keys(STATE.provUH[0]));
-    
-    const colsCriticas = [
-      'ESTÁGIO ÚNICO',
-      'MÊS/ANO PREVISTO PARA CONCLUSÃO DA OBRA',
-      'Nº UHS DEMANDA FECHADA',
-      'N° HIS'
-    ];
-    console.log('Verificação de colunas:');
-    colsCriticas.forEach(col => {
-      const existe = col in STATE.provUH[0];
-      console.log(`  ${col}: ${existe ? '✓' : '✗'}`);
-      if (existe && STATE.provUH[0][col] !== null) {
-        console.log(`    Exemplo de valor: ${STATE.provUH[0][col]}`);
-      }
-    });
-    
-    const e03Count = STATE.provUH.filter(r => {
-      const estagio = String(r['ESTÁGIO ÚNICO'] || '');
-      return estagio.startsWith('E03');
-    }).length;
-    console.log(`Registros com E03: ${e03Count}`);
-  }
-  console.log('=== FIM CARREGAMENTO ===');
   
   STATE.provCC       = sheetToObjects(wb, 'CONSOLIDADA PROV_CC');
   STATE.urbConsolidada = sheetToObjects(wb, 'CONSOLIDADA URBANIZAÇÃO');
@@ -2649,51 +2621,17 @@ function renderDash5(el) {
       return [0,0];
     }
   }
-  console.log('=== DEBUG DASHBOARD 5 ===');
-  console.log('Total STATE.provUH:', STATE.provUH.length);
-  
-  let debugE03Count = 0, debugDateCount = 0, debugDemandCount = 0;
-  let ejemplosDebug = [];
-  
   const rows = STATE.provUH.filter(r => {
     const e   = safeStr(r['ESTÁGIO ÚNICO'] || r['ESTÁGIO DINÂMICA'] || '');
     if (!e.startsWith('E03')) return false;
-    debugE03Count++;
-    
-    const dataRaw = r['MÊS/ANO PREVISTO PARA CONCLUSÃO DA OBRA'];
-    const [ano,mes] = parseMesAno(dataRaw);
-    
-    if (debugE03Count <= 10 && ejemplosDebug.length < 5) {
-      ejemplosDebug.push({
-        nome: safeStr(r['NOME']),
-        dataRaw: dataRaw,
-        ano: ano,
-        mes: mes,
-        fech: safeNum(r['Nº UHS DEMANDA FECHADA']||0),
-        gov: safeNum(r['Nº UHS DEMANDA DO GOV. DO ESTADO']||0),
-      });
-    }
-    
+
+    const [ano,mes] = parseMesAno(r['MÊS/ANO PREVISTO PARA CONCLUSÃO DA OBRA']);
     if (ano !== 2026 || mes < 1 || mes > 10) return false;
-    debugDateCount++;
-    
+
     const fech = safeNum(r['Nº UHS DEMANDA FECHADA']||0);
     const gov  = safeNum(r['Nº UHS DEMANDA DO GOV. DO ESTADO']||0);
-    
-    const passa = (fech > 0 || gov > 0);
-    if (passa) debugDemandCount++;
-    return passa;
+    return (fech > 0 || gov > 0);
   });
-  
-  console.log(`E03: ${debugE03Count}, Com data 2026 (1-10): ${debugDateCount}, Com demanda: ${debugDemandCount}`);
-  console.log('Primeiros 5 E03 analisados:');
-  ejemplosDebug.forEach((ex, i) => {
-    console.log(`  ${i+1}. ${ex.nome.substring(0,40)}`);
-    console.log(`     Data: ${ex.dataRaw}, Parse: ano=${ex.ano} mes=${ex.mes}`);
-    console.log(`     Fech: ${ex.fech}, Gov: ${ex.gov}, Passa: ${ex.fech > 0 || ex.gov > 0}`);
-  });
-  console.log('Rows finais:', rows.length);
-  console.log('=== FIM DEBUG DASH5 ===');
 
   const totalFamiliasFech = STATE.provUH
     .filter(r => safeStr(r['ESTÁGIO ÚNICO']||'').startsWith('E03'))
@@ -2810,13 +2748,6 @@ function renderDash6(el) {
     return (fech > 0 || gov > 0 || abert > 0 || ent > 0);
   });
   
-  console.log('=== DEBUG DASHBOARD 6 ===');
-  console.log('Total rows filtradas:', rows.length);
-  console.log('STATE.provUH.length:', STATE.provUH.length);
-  if (rows.length > 0) {
-    console.log('Primeira row:', rows[0]);
-  }
-  console.log('=== FIM DEBUG ===');
 
   const total = rows.reduce((s, r) => s + safeNum(r['N° HIS']), 0);
   const totalFech = rows.reduce((s, r) => s + safeNum(r['Nº UHS DEMANDA FECHADA'] || r['N° UHS DEMANDA FECHADA'] || 0), 0);

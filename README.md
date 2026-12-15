@@ -2,6 +2,13 @@
 
 [![CI](https://github.com/nekashiii/DEPLAN-Digital/actions/workflows/pipeline.yml/badge.svg)](https://github.com/nekashiii/DEPLAN-Digital/actions/workflows/pipeline.yml)
 
+> **Resumo em 30 segundos**
+> - **Problema:** duas planilhas preenchidas à mão, cheias de erro, eram a única fonte de um painel de fiscalização.
+> - **Solução:** pipeline bronze → silver → gold (DuckDB + dbt) orquestrado pelo Airflow, com 33 testes de qualidade e publicação só depois da auditoria.
+> - **Stack:** Python · Airflow 3 · dbt · DuckDB · Flask · Docker · GitHub Actions (lint, tipos, testes e teste no navegador).
+> - **Demo:** [sehab-platform.onrender.com](https://sehab-platform.onrender.com) (login `demo` / `demo`). Todos os dados são fictícios.
+> - **Destaque:** benchmark de volume achou o gargalo da carga e derrubou o bronze de 23 s para 3 s; abrir a tabela de detalhe caiu de 12,3 s para 0,9 s.
+
 Painel de fiscalização de Habitação de Interesse Social (HIS) e Habitação de Mercado Popular (HMP),
 com um **pipeline de dados em camadas** (bronze → silver → gold) que transforma duas planilhas operacionais
 bagunçadas em indicadores confiáveis, testados e rastreáveis.
